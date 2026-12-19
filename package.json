@@ -1,0 +1,52 @@
+{
+  "name": "@cxts/dsh-hub",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "CxTS Hub for DeepSeek Harness: keeps CxTS models in sync, signs in with your account name and API key, shows account, balances and usage, and generates images and videos.",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "assets/icon.png"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-model-selection"
+      ]
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sky86795184/cxts-dsh-hub.git"
+  },
+  "homepage": "https://www.cxts.top",
+  "bugs": {
+    "url": "https://github.com/sky86795184/cxts-dsh-hub/issues"
+  },
+  "author": "CxTS"
+}

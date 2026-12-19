@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" role="img" aria-label="CxTS Hub">
+  <rect width="36" height="36" rx="8" fill="#F7F8FA"/>
+  <g transform="translate(1.2 9.6) scale(0.056)">
+    <path d="M 365 0 L 311 83 L 178 83 C 126 83 88 113 88 151 C 88 189 126 220 178 220 L 304 220 L 252 300 L 155 300 C 66 300 0 235 0 151 C 0 65 69 0 155 0 Z" fill="#1F2329"/>
+    <path d="M 283 300 L 468 24 Q 484 0 511 0 L 600 0 L 421 276 Q 406 300 377 300 Z" fill="#FF8A4B"/>
+    <circle cx="496" cy="265" r="26" fill="#FF8A4B"/>
+    <circle cx="568" cy="265" r="26" fill="#7D8CA3"/>
+  </g>
+</svg>

@@ -1,0 +1,71 @@
+# CxTS Hub (创想通算工作台) bundle patch.
+#
+# The row config is the durable user-facing configuration of the Host module:
+# catalogUrl/provider/intervalHours keep their established names and defaults.
+# Legacy migration from @cxts/dsh-model-sync was removed in 0.9.0.
+#
+# sidebarEntry (default true) controls the left sidebar console entry: only an
+# explicit false hides it (non-boolean values fall back to true).
+#
+# modelVisibility ({modelId: false} hides that chat model from the llm-pi-ai
+# provider list; missing entries default to enabled, video/image models never
+# enter the provider regardless). `console-save-settings` may rewrite only
+# sidebarEntry, catalogEnabled, showModelDiscount, showComposerAccount and
+# modelVisibility; `console-settings` returns the secret-free projection
+# (including modelVisibility, catalog/provider/interval/account fields, the
+# feature toggles and a runtime diagnostics block). catalogEnabled defaults to
+# true and can be turned off by the user. showModelDiscount / showComposerAccount
+# default to true and control the optional DSH composer badges.
+# `console-overview` / `console-usage`
+# proxy GET /api/plugin/{overview,usage} with the signed-in account token;
+# `console-models` proxies the PUBLIC GET /api/plugin/models with no sign-in
+# and no token (0.8.1 guest-readable). None return token data. The Host treats
+# configEditor as a soft dependency: if it is unavailable, read-only commands
+# still work and writes/sync report config_editor_unavailable.
+#
+# apiBase points at the CxTS plugin API used by the Account module:
+# `POST /api/plugin/login/key` (sole sign-in method: account name + API key),
+# `/api/plugin/token/refresh`, `/api/plugin/token/revoke`, `/api/plugin/me`.
+# The backend still exposes older sign-in endpoints, but this bundle does not
+# use them and the settings page renders no such UI.
+#
+# It defaults to the deployed production backend https://www.cxts.top; local
+# development may override it with http://127.0.0.1:3000. `account.scopes` is the scope string requested from the
+# backend when signing in; API-key login only allows `catalog:read` and
+# `video:write`, and admin:* scopes are rejected for API-key sign-in, so keep
+# the default scopes unless the backend explicitly supports more.
+#
+# Tokens issued by the backend are stored as a DSH credentials record
+# (`cxts-hub/account`), never in this file. The account name and API key are
+# forwarded to the backend by the Host and are never persisted.
+#
+# Hub Studio (2026-12-10 video panel [L-137]; 2026-12-12 video + image tabs
+# [L-150]) needs no extra row config: it reads the video (`video_models`) and
+# image (`image_models`) capabilities from the already-synced `catalogUrl`
+# catalog and calls fixed CxTS endpoints (`/api/plugin/video/*` and
+# `/api/plugin/image/*`) through the Host with the signed-in `video:write`
+# token (the media-generation write scope shared by both tabs). Chat-model
+# defaults above are unchanged.
+- insert:
+    - id: cxts-hub
+      name: '@cxts/dsh-hub'
+      config:
+        enabled: true
+        sidebarEntry: true
+        catalogEnabled: true
+        showModelDiscount: true
+        showComposerAccount: true
+        catalogUrl: https://www.cxts.top/api/dsh/catalog
+        provider: cxts
+        intervalHours: 6
+        syncOnSessionCreated: true
+        modelVisibility: {}
+        apiBase: https://www.cxts.top
+        account:
+          enabled: true
+          deviceName: ''
+          scopes:
+            - catalog:read
+            - video:write
+          autoRefresh: true
+          requestTimeoutMs: 15000
