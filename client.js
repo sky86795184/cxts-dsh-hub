@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'cxts-hub'
     const PACKAGE_NAME = '@cxts/dsh-hub'
-const PLUGIN_VERSION = '1.1.1'
+const PLUGIN_VERSION = '1.1.2'
     const ENGINES_DSH = '^0.3.0-rc.2'
     const VERIFIED_DSH = '0.3.0-rc.2'
     const HUB_SYMBOL_VIEWBOX = '50 50 600 300'
@@ -728,6 +728,9 @@ const PLUGIN_VERSION = '1.1.1'
       "overviewTrendMetaRequests": "请求 {count}",
       "overviewTrendMetaTokens": "Token {count}",
       "usageBalanceHelp": "调用 API 会消耗余额，如有疑问，查看文档。",
+      "usageBalanceHelpPrefix": "调用 API 会消耗余额，如有疑问，",
+      "usageBalanceHelpLink": "查看文档",
+      "usageBalanceHelpSuffix": "。",
       "usageGiftHelp": "调用 API 时优先抵扣赠送余额；赠送余额不足后，再扣充值余额。",
       "usageGiftExpiry": "赠送余额有效期至 {date}",
       "usageTopup": "去充值",
@@ -1457,6 +1460,9 @@ const PLUGIN_VERSION = '1.1.1'
       "overviewTrendMetaRequests": "Requests {count}",
       "overviewTrendMetaTokens": "Tokens {count}",
       "usageBalanceHelp": "API calls use your balance; see the docs for details.",
+      "usageBalanceHelpPrefix": "API calls use your balance; if you have questions, ",
+      "usageBalanceHelpLink": "view docs",
+      "usageBalanceHelpSuffix": ".",
       "usageGiftHelp": "API calls use gift balance first; when it runs out, top-up balance is used.",
       "usageGiftExpiry": "Gift balance valid until {date}",
       "usageTopup": "Top up",
@@ -2104,6 +2110,12 @@ const PLUGIN_VERSION = '1.1.1'
       '.cxts-hub-usage-asset-card{display:flex;flex-direction:column;gap:6px;min-width:0;box-sizing:border-box;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:12px;background:var(--dsw-alias-bg-module-platform,#f5f4f1)}',
       '.cxts-hub-usage-asset-head{font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary,#4b5563)}',
       '.cxts-hub-usage-asset-card .cxts-hub-help::after{left:0;right:auto;transform:none;max-width:min(280px,calc(100vw - 96px))}',
+      '.cxts-hub-help-anchor{position:relative;display:inline-flex;align-items:center;flex:none}',
+      '.cxts-hub-help--interactive::after,.cxts-hub-help--interactive:hover::after,.cxts-hub-help--interactive:focus-visible::after{display:none!important;content:none!important}',
+      '.cxts-hub-help-popover{position:absolute;left:0;right:auto;bottom:calc(100% + 7px);z-index:3000;display:block;width:max-content;max-width:min(360px,calc(100vw - 96px));padding:8px 10px;border-radius:8px;border:1px solid transparent;background:var(--dsw-alias-label-primary,#1f242c);color:var(--dsw-alias-bg-layer-1,#ffffff);box-shadow:0 8px 24px rgba(0,0,0,.28);font-size:13px;font-weight:400;line-height:20px;text-align:left;white-space:normal;overflow-wrap:anywhere;pointer-events:auto}',
+      '.cxts-hub-help-popover::before{content:"";position:absolute;left:0;right:0;top:100%;height:9px}',
+      '.cxts-hub-help-link{color:inherit;font-weight:600;text-decoration:underline;cursor:pointer}',
+      '.cxts-hub-help-link:hover,.cxts-hub-help-link:focus-visible{color:inherit;outline:none;text-decoration-thickness:2px}',
       '.cxts-hub-usage-asset-label{font-size:13px;line-height:20px;font-weight:400;color:var(--dsw-alias-label-secondary,#4b5563)}',
       '.cxts-hub-usage-asset-body{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;flex-wrap:wrap}',
       '.cxts-hub-usage-asset-value{font-size:24px;line-height:32px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}',
@@ -4502,9 +4514,103 @@ function studioStatusTone(status) {
       return status
     }
 
+    function helpTipIcon() {
+      return h(
+        'svg',
+        {
+          className: 'cxts-hub-help-icon',
+          viewBox: '0 0 16 16',
+          width: 16,
+          height: 16,
+          'aria-hidden': 'true',
+          focusable: 'false',
+        },
+        h('circle', { cx: 8, cy: 8, r: 7.25, className: 'cxts-hub-help-circle' }),
+        h('path', { d: 'M5.9 6.05a2.15 2.15 0 1 1 3.45 1.7c-.8.58-1.2 1-1.2 1.95', className: 'cxts-hub-help-mark' }),
+        h('circle', { cx: 8, cy: 11.85, r: 0.9, className: 'cxts-hub-help-dot' }),
+      )
+    }
+
+    /**
+     * Interactive help popover for usage balance cards (matches the web
+     * Usage page's MUI Tooltip): hovering stays open while moving into the
+     * tooltip, remains visible for the configured leaveDelay (3000ms for
+     * 充值余额, 1200ms for gift), and supports clickable links inside it.
+     */
+    function InteractiveHelpTip(props) {
+      const text = asString(props && props.text) || ''
+      const content = props && props.content !== undefined && props.content !== null ? props.content : text
+      const leaveDelay = Number.isFinite(Number(props && props.leaveDelay)) ? Math.max(0, Number(props.leaveDelay)) : 1200
+      const [open, setOpen] = useState(false)
+      const timerRef = useRef(null)
+      function clearTimer() {
+        const timer = timerRef.current
+        if (timer === null || timer === undefined) return
+        timerRef.current = null
+        if (win && typeof win.clearTimeout === 'function') win.clearTimeout(timer)
+        else if (typeof clearTimeout === 'function') clearTimeout(timer)
+      }
+      function openTip() {
+        clearTimer()
+        setOpen(true)
+      }
+      function scheduleClose() {
+        clearTimer()
+        const close = () => {
+          timerRef.current = null
+          setOpen(false)
+        }
+        timerRef.current =
+          win && typeof win.setTimeout === 'function' ? win.setTimeout(close, leaveDelay) : setTimeout(close, leaveDelay)
+      }
+      useEffect(() => clearTimer, [])
+      return h(
+        'span',
+        { className: 'cxts-hub-help-anchor' },
+        h(
+          'span',
+          {
+            className: 'cxts-hub-help cxts-hub-help--interactive',
+            role: 'img',
+            tabIndex: 0,
+            'aria-label': text,
+            'data-tip': text,
+            onMouseEnter: openTip,
+            onMouseLeave: scheduleClose,
+            onFocus: openTip,
+            onBlur: scheduleClose,
+            onClick: event => {
+              if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
+              openTip()
+            },
+          },
+          helpTipIcon(),
+        ),
+        open
+          ? h(
+              'span',
+              {
+                className: 'cxts-hub-help-popover',
+                role: 'tooltip',
+                onMouseEnter: openTip,
+                onMouseLeave: scheduleClose,
+              },
+              content,
+            )
+          : null,
+      )
+    }
+
     /** Small question-mark help affordance; the full hint appears on hover/focus. */
     function HelpTip(props) {
       const text = asString(props && props.text)
+      if (props && props.interactive === true) {
+        return h(InteractiveHelpTip, {
+          text,
+          content: props.content,
+          leaveDelay: props.leaveDelay,
+        })
+      }
       if (!text) return null
       return h(
         'span',
@@ -4515,21 +4621,28 @@ function studioStatusTone(status) {
           'aria-label': text,
           'data-tip': text,
         },
-        h(
-          'svg',
-          {
-            className: 'cxts-hub-help-icon',
-            viewBox: '0 0 16 16',
-            width: 16,
-            height: 16,
-            'aria-hidden': 'true',
-            focusable: 'false',
-          },
-          h('circle', { cx: 8, cy: 8, r: 7.25, className: 'cxts-hub-help-circle' }),
-          h('path', { d: 'M5.9 6.05a2.15 2.15 0 1 1 3.45 1.7c-.8.58-1.2 1-1.2 1.95', className: 'cxts-hub-help-mark' }),
-          h('circle', { cx: 8, cy: 11.85, r: 0.9, className: 'cxts-hub-help-dot' }),
-        ),
+        helpTipIcon(),
       )
+    }
+
+    /** Web usage balance tooltip text with a clickable platform docs link (/docs/45). */
+    function usageBalanceHelpContent(t, apiBaseValue) {
+      const base = (asString(apiBaseValue) || 'https://www.cxts.top').replace(/\/+$/, '')
+      return [
+        t('usageBalanceHelpPrefix'),
+        h(
+          'a',
+          {
+            key: 'usage-docs',
+            className: 'cxts-hub-help-link',
+            href: base + '/docs/45',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+          },
+          t('usageBalanceHelpLink'),
+        ),
+        t('usageBalanceHelpSuffix'),
+      ]
     }
 
     function StudioField(label, control, hint, options) {
@@ -8913,7 +9026,14 @@ function Badge(props) {
           'div',
           { className: 'cxts-hub-usage-asset-head' },
           h('span', { className: 'cxts-hub-usage-asset-label' }, props && props.label ? props.label : ''),
-          help ? HelpTip({ text: help }) : null,
+          help
+            ? HelpTip({
+                text: help,
+                content: props && props.helpContent,
+                interactive: props && props.helpInteractive === true,
+                leaveDelay: props && props.leaveDelay,
+              })
+            : null,
         ),
         h(
           'div',
@@ -10093,6 +10213,9 @@ function Badge(props) {
           kind: 'quota',
           label: t('overviewBalanceQuota'),
           help: t('usageBalanceHelp'),
+          helpInteractive: true,
+          leaveDelay: 3000,
+          helpContent: usageBalanceHelpContent(t, consoleApiBase(consoleState)),
           value: overviewReady ? consoleFormatUsageCardCny(balance.quota_cny) : '\u2014',
         }),
         h(UsageAssetCard, {
@@ -10109,6 +10232,8 @@ function Badge(props) {
             kind: 'gift',
             label: t('overviewBalanceGift'),
             help: t('usageGiftHelp'),
+            helpInteractive: true,
+            leaveDelay: 1200,
             value: overviewReady ? consoleFormatUsageCardCny(balance.gift_quota_cny) : '\u2014',
             caption: giftExpiry !== '\u2014' ? studioFormat(t, 'usageGiftExpiry', { date: giftExpiry }) : '',
           }),
@@ -10521,6 +10646,9 @@ function Badge(props) {
           kind: 'quota',
           label: t('overviewBalanceQuota'),
           help: t('usageBalanceHelp'),
+          helpInteractive: true,
+          leaveDelay: 3000,
+          helpContent: usageBalanceHelpContent(t, apiBase),
           value: balanceReady ? consoleFormatUsageCardCny(balance.quota_cny) : '\u2014',
           action: topupLink,
         }),
@@ -10538,6 +10666,8 @@ function Badge(props) {
             kind: 'gift',
             label: t('overviewBalanceGift'),
             help: t('usageGiftHelp'),
+            helpInteractive: true,
+            leaveDelay: 1200,
             value: balanceReady ? consoleFormatUsageCardCny(balance.gift_quota_cny) : '\u2014',
             caption: giftExpiry !== '\u2014' ? studioFormat(t, 'usageGiftExpiry', { date: giftExpiry }) : '',
           }),
