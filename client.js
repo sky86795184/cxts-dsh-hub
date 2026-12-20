@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'cxts-hub'
     const PACKAGE_NAME = '@cxts/dsh-hub'
-const PLUGIN_VERSION = '1.0.0'
+const PLUGIN_VERSION = '1.1.0'
     const ENGINES_DSH = '^0.3.0-rc.2'
     const VERIFIED_DSH = '0.3.0-rc.2'
     const HUB_SYMBOL_VIEWBOX = '50 50 600 300'
@@ -275,6 +275,18 @@ const PLUGIN_VERSION = '1.0.0'
       "studioFinalBusy": "正在提交成片…",
       "studioFinalUnsupported": "当前目录没有支持「样片 → 成片」的模型。",
       "studioNoModels": "暂无数据",
+      "studioApiKeyLabel": "API Key",
+      "studioApiKeyPlaceholder": "选择 API Key",
+      "studioApiKeyEmpty": "尚未添加 API Key",
+      "studioApiKeyUnavailable": "尚未加载到 API Key",
+      "studioApiKeyLoadError": "API Key 列表加载失败，可稍后重试或直接去添加。",
+      "studioApiKeyAdd": "去添加 →",
+      "studioApiKeyRequired": "请先选择 API Key",
+      "errorStudioApiKeyInvalid": "所选 API Key 无效，请重新选择。",
+      "errorStudioApiKeyForbidden": "所选 API Key 不可用（不存在或不属于当前账号），请重新选择。",
+      "errorStudioApiKeyDisabled": "所选 API Key 不可用（已禁用），请启用后重试或改选其它 Key。",
+      "errorStudioApiKeyExpired": "所选 API Key 不可用（已过期），请重新选择。",
+      "errorStudioApiKeyExhausted": "所选 API Key 不可用（额度已用完），请充值或改选其它 Key。",
       "studioRefreshModels": "刷新模型目录",
       "studioInvalidPrompt": "请先填写提示词。",
       "studioInvalidMediaUrl": "素材地址必须是 http(s) URL；图片素材也支持本地上传或粘贴的图片。",
@@ -992,6 +1004,18 @@ const PLUGIN_VERSION = '1.0.0'
       "studioFinalBusy": "Submitting final…",
       "studioFinalUnsupported": "The catalog has no model that supports draft → final.",
       "studioNoModels": "No data",
+      "studioApiKeyLabel": "API Key",
+      "studioApiKeyPlaceholder": "Select API Key",
+      "studioApiKeyEmpty": "No API Key yet",
+      "studioApiKeyUnavailable": "API Key list unavailable",
+      "studioApiKeyLoadError": "Could not load the API Key list. Try again or add one.",
+      "studioApiKeyAdd": "Add one →",
+      "studioApiKeyRequired": "Select an API Key first",
+      "errorStudioApiKeyInvalid": "The selected API Key is invalid. Choose another.",
+      "errorStudioApiKeyForbidden": "The selected API Key is unavailable (not found or not owned by this account). Choose another.",
+      "errorStudioApiKeyDisabled": "The selected API Key is disabled. Enable it or choose another.",
+      "errorStudioApiKeyExpired": "The selected API Key has expired. Choose another.",
+      "errorStudioApiKeyExhausted": "The selected API Key has no remaining quota. Top up or choose another.",
       "studioRefreshModels": "Reload models",
       "studioInvalidPrompt": "Enter a prompt first.",
       "studioInvalidMediaUrl": "Media URLs must be http(s) URLs; image media also accepts uploaded or pasted images.",
@@ -1539,6 +1563,12 @@ const PLUGIN_VERSION = '1.0.0'
       // Hub Studio video errors (Host whitelist + CxTS video API).
       not_signed_in: 'errorStudioSignIn',
       scope_required: 'errorStudioScope',
+      playground_api_key_required: 'studioApiKeyRequired',
+      playground_api_key_invalid: 'errorStudioApiKeyInvalid',
+      playground_api_key_forbidden: 'errorStudioApiKeyForbidden',
+      playground_api_key_disabled: 'errorStudioApiKeyDisabled',
+      playground_api_key_expired: 'errorStudioApiKeyExpired',
+      playground_api_key_exhausted: 'errorStudioApiKeyExhausted',
       catalog_unavailable: 'errorStudioCatalog',
       video_model_unsupported: 'errorStudioModel',
       video_resolution_unsupported: 'errorStudioResolution',
@@ -1696,6 +1726,7 @@ const PLUGIN_VERSION = '1.0.0'
       '.cxts-hub-studio-result{display:flex;flex-direction:column;gap:12px;padding:18px 20px;min-width:0;flex:1}',
       '@media (max-width:820px){.cxts-hub-studio-layout{grid-template-columns:1fr}.cxts-hub-studio-params{border-right:0;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1))}.cxts-hub-studio-result{padding:14px 16px}}',
       '.cxts-hub-studio-params .cxts-hub-field{gap:6px}',
+      '.cxts-hub-studio-apikey{gap:6px}',
       '.cxts-hub-studio-params .cxts-hub-field-label{font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-secondary,#4b5563)}',
       '.cxts-hub-field-helper{display:block;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#81858c);margin-top:2px}',
       '.cxts-hub-studio-params .cxts-hub-input{min-height:36px;font-size:13px;line-height:20px;padding:7px 10px;background:var(--dsw-alias-bg-layer-2,#ffffff);border-radius:8px}',
@@ -3493,6 +3524,199 @@ function studioStatusTone(status) {
       return { tabs: model.tabs, loading: model.loading, error: model.error, reload, allowed }
     }
 
+    /* ------------------------------------------------------------------ */
+    /* Studio API Key selection (aligned with web Playground apiKeys)      */
+    /* ------------------------------------------------------------------ */
+
+    // Same storage key as the web playground so the selection survives tab
+    // switches and reloads; image and video tabs share it.
+    const STUDIO_API_KEY_STORAGE_KEY = 'cxts.playground.apiKeyId'
+    const STUDIO_API_KEY_ENABLED_STATUS = 1
+
+    function normalizeStudioApiKeyId(value) {
+      const id = Number(value)
+      return Number.isInteger(id) && id > 0 ? id : 0
+    }
+
+    function readStoredStudioApiKeyId() {
+      try {
+        const store = studioDraftStore()
+        return store ? normalizeStudioApiKeyId(store.getItem(STUDIO_API_KEY_STORAGE_KEY)) : 0
+      } catch {
+        return 0
+      }
+    }
+
+    function writeStoredStudioApiKeyId(value) {
+      const id = normalizeStudioApiKeyId(value)
+      const store = studioDraftStore()
+      if (!store) return false
+      try {
+        if (id) store.setItem(STUDIO_API_KEY_STORAGE_KEY, String(id))
+        else store.removeItem(STUDIO_API_KEY_STORAGE_KEY)
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    /** The backend already masks `key`; this also keeps raw input from leaking. */
+    function studioMaskApiKey(key) {
+      const raw = asString(key) ?? ''
+      if (!raw) return ''
+      if (raw.includes('****')) return raw
+      const text = raw.startsWith('sk-') ? raw : 'sk-' + raw
+      if (text.length <= 12) return text.slice(0, 3) + '****'
+      return text.slice(0, 6) + '****' + text.slice(-6)
+    }
+
+    function studioApiKeyOptionLabel(item) {
+      const source = asRecord(item)
+      const name = asString(source.name) || 'API Key'
+      const masked = studioMaskApiKey(source.key)
+      return masked ? name + '\uFF08' + masked + '\uFF09' : name
+    }
+
+    /**
+     * Project the Host studio-api-keys rows with the exact web rule: only
+     * `status === 1` (enabled) keys are selectable; backend validates quota /
+     * expiry / ownership on quote and submit. Order stays backend id DESC.
+     */
+    function usableStudioApiKeys(payload) {
+      const body = asRecord(payload)
+      const nested = asRecord(body.data)
+      const rows = Array.isArray(body.data) ? body.data : Array.isArray(nested.data) ? nested.data : []
+      return rows
+        .filter(row => Number(asRecord(row).status) === STUDIO_API_KEY_ENABLED_STATUS && normalizeStudioApiKeyId(asRecord(row).id) > 0)
+        .map(row => {
+          const item = asRecord(row)
+          const id = normalizeStudioApiKeyId(item.id)
+          return { id, name: asString(item.name) || 'Key #' + id, key: asString(item.key) || '' }
+        })
+    }
+
+    /**
+     * Selection rule (same as web resolveApiKeySelection):
+     *   cached key still usable => restore it;
+     *   no cached key => default to first/newest enabled key;
+     *   cached key deleted/disabled => keep unselected (0), never auto-fallback.
+     */
+    function resolveStudioApiKeySelection(keys, storedId) {
+      const list = Array.isArray(keys) ? keys : []
+      const wanted = normalizeStudioApiKeyId(storedId)
+      if (list.length === 0) return { keyId: 0, reason: wanted > 0 ? 'stale' : 'empty' }
+      const hit = wanted ? list.find(item => normalizeStudioApiKeyId(item.id) === wanted) : null
+      if (hit) return { keyId: normalizeStudioApiKeyId(hit.id), reason: 'restored' }
+      if (wanted > 0) return { keyId: 0, reason: 'stale' }
+      return { keyId: normalizeStudioApiKeyId(list[0].id), reason: 'default' }
+    }
+
+    /**
+     * Load the user's API Keys for Studio. Mirrors usePlaygroundApiKeys:
+     * status loading/ready/error; selectedId persisted across image/video and
+     * reloads; stale selection stays unselected (for the required-key gate).
+     * `去添加 →` opens the website API-key page; when the window regains focus
+     * the list reloads and selects the newest key (same as the web modal).
+     */
+    function useStudioApiKeys(allowed) {
+      const [state, setState] = useState(() => ({
+        keys: [],
+        status: allowed ? 'loading' : 'locked',
+        storedId: readStoredStudioApiKeyId(),
+        manageUrl: '',
+      }))
+      const [reloadTick, setReloadTick] = useState(0)
+      const aliveRef = useRef(true)
+      const selectNewestRef = useRef(false)
+      const openedManageRef = useRef(false)
+
+      useEffect(() => {
+        aliveRef.current = true
+        return () => {
+          aliveRef.current = false
+        }
+      }, [])
+
+      useEffect(() => {
+        if (!allowed) {
+          setState(current => ({ ...current, keys: [], status: 'locked', storedId: readStoredStudioApiKeyId() }))
+          return undefined
+        }
+        let cancelled = false
+        setState(current => ({ ...current, status: 'loading' }))
+        void (async () => {
+          const result = await hostCommand('studio-api-keys', {})
+          if (cancelled || !aliveRef.current) return
+          if (!result.ok) {
+            selectNewestRef.current = false
+            setState(current => ({ ...current, keys: [], status: 'error' }))
+            return
+          }
+          const data = asRecord(result.data)
+          const list = usableStudioApiKeys(data)
+          const manageUrl = asString(data.manage_url) || ''
+          if (selectNewestRef.current && list.length > 0) {
+            selectNewestRef.current = false
+            const newest = list.reduce((best, item) => (item.id > best.id ? item : best), list[0])
+            writeStoredStudioApiKeyId(newest.id)
+            setState(current => ({ ...current, keys: list, status: 'ready', storedId: newest.id, manageUrl }))
+            return
+          }
+          selectNewestRef.current = false
+          const resolved = resolveStudioApiKeySelection(list, readStoredStudioApiKeyId())
+          if (resolved.keyId) writeStoredStudioApiKeyId(resolved.keyId)
+          else if (resolved.reason === 'stale') writeStoredStudioApiKeyId(0)
+          setState(current => ({ ...current, keys: list, status: 'ready', storedId: resolved.keyId, manageUrl }))
+        })()
+        return () => {
+          cancelled = true
+        }
+      }, [allowed, reloadTick])
+
+      useEffect(() => {
+        if (typeof win === 'undefined' || !win || typeof win.addEventListener !== 'function') return undefined
+        const onFocus = () => {
+          if (!openedManageRef.current) return
+          openedManageRef.current = false
+          selectNewestRef.current = true
+          setReloadTick(current => current + 1)
+        }
+        win.addEventListener('focus', onFocus)
+        return () => {
+          if (typeof win.removeEventListener === 'function') win.removeEventListener('focus', onFocus)
+        }
+      }, [])
+
+      const selectedId = state.keys.some(item => item.id === state.storedId) ? state.storedId : 0
+
+      function select(value) {
+        if (!state.keys.length) return
+        const wanted = normalizeStudioApiKeyId(value)
+        if (!wanted) {
+          writeStoredStudioApiKeyId(0)
+          setState(current => ({ ...current, storedId: 0 }))
+          return
+        }
+        const next = resolveStudioApiKeySelection(state.keys, wanted)
+        writeStoredStudioApiKeyId(next.keyId)
+        setState(current => ({ ...current, storedId: next.keyId }))
+      }
+
+      function requestCreate() {
+        openedManageRef.current = true
+        studioOpenUrl(state.manageUrl || 'https://www.cxts.top/panel/api-keys')
+      }
+
+      return {
+        keys: state.keys,
+        status: state.status,
+        selectedId,
+        manageUrl: state.manageUrl,
+        select,
+        requestCreate,
+      }
+    }
+
     /**
      * Studio state machine shared by both tabs: capability-driven form -> quote ->
      * generate -> poll (video only, stop on terminal state) -> result actions.
@@ -3503,6 +3727,7 @@ function studioStatusTone(status) {
       const access = studioReadiness(t, status)
       const allowed = access.allowed
       const commands = STUDIO_FAMILY_COMMANDS[family] || STUDIO_FAMILY_COMMANDS.video
+      const apiKeys = useStudioApiKeys(allowed)
       const [state, setState] = useState({
         form: defaultStudioForm(models && models.length > 0 ? models[0] : null, family),
         draftFamily: '',
@@ -3615,6 +3840,17 @@ function studioStatusTone(status) {
           quote: null,
           draftCleared: false,
         }))
+      }
+
+      /** Switch the billing API Key; clear a previous key-related form error. */
+      function selectApiKey(value) {
+        apiKeys.select(value)
+        patch(current => {
+          const error = current.formError
+          const marker = error && (error.key || error.code)
+          if (marker && /api.?key/i.test(String(marker))) return { ...current, formError: null }
+          return current
+        })
       }
 
       /** Image ratio picker: selecting a ratio also picks its mapped contract size. */
@@ -3867,13 +4103,14 @@ function studioStatusTone(status) {
       function buildPayload(forGenerate) {
         const model = selectedModel()
         const caps = model ? model.caps : {}
+        const apiKeyId = apiKeys.selectedId
         const prompt = String(state.form.prompt || '').trim()
         const negative = String(
           state.form.negativePrompt === undefined || state.form.negativePrompt === null ? '' : state.form.negativePrompt,
         ).trim()
         const seedText = String(state.form.seed === undefined || state.form.seed === null ? '' : state.form.seed).trim()
         if (family === 'image') {
-          const payload = { model: state.form.modelId, size: state.form.size }
+          const payload = { model: state.form.modelId, size: state.form.size, ...(apiKeyId ? { apiKeyId } : {}) }
           if (caps.multiple) payload.n = Math.round(asNumber(state.form.count) || 1)
           const refs = capturedReferences(state.form, model).filter(url => isUsableReferenceUrl(url))
           if (!forGenerate) {
@@ -3896,7 +4133,7 @@ function studioStatusTone(status) {
           if (refs.length > 0) payload.image = refs
           return payload
         }
-        const payload = { model: state.form.modelId }
+        const payload = { model: state.form.modelId, ...(apiKeyId ? { apiKeyId } : {}) }
         if (caps.resolution) payload.resolution = state.form.resolution
         if (caps.duration) payload.duration = Math.round(asNumber(state.form.duration) || 0)
         if (caps.ratio) payload.ratio = state.form.ratio
@@ -3914,6 +4151,11 @@ function studioStatusTone(status) {
 
       async function estimate() {
         if (state.quoteBusy || state.generateBusy) return
+        // Same as web: without a selected API Key no quote request is sent.
+        if (!apiKeys.selectedId) {
+          patch({ quote: null, quoteBusy: false })
+          return
+        }
         const invalid = validateForm(false)
         if (invalid) {
           patch({ formError: invalid })
@@ -3928,6 +4170,12 @@ function studioStatusTone(status) {
 
       async function generate() {
         if (state.generateBusy || state.quoteBusy) return
+        // API Key is required (same as web); the button is disabled without
+        // one, and this local guard also covers keyboard/programmatic calls.
+        if (!apiKeys.selectedId) {
+          patch({ formError: { key: 'studioApiKeyRequired' } })
+          return
+        }
         const invalid = validateForm(true)
         if (invalid) {
           patch({ formError: invalid })
@@ -4015,6 +4263,10 @@ function studioStatusTone(status) {
 
       async function submitFinal() {
         if (!commands.final || state.finalBusy) return
+        if (!apiKeys.selectedId) {
+          patch({ formError: { key: 'studioApiKeyRequired' } })
+          return
+        }
         const draftTaskId = String(
           state.form.draftTaskId === undefined || state.form.draftTaskId === null ? '' : state.form.draftTaskId,
         ).trim()
@@ -4023,7 +4275,7 @@ function studioStatusTone(status) {
           return
         }
         patch({ finalBusy: true, formError: null, taskError: null, cancelError: null, copied: false })
-        const result = await hostCommand(commands.final, { draft_task_id: draftTaskId })
+        const result = await hostCommand(commands.final, { draft_task_id: draftTaskId, apiKeyId: apiKeys.selectedId })
         if (!aliveRef.current) return
         if (!result.ok) {
           patch({ finalBusy: false, formError: result })
@@ -4194,10 +4446,16 @@ function studioStatusTone(status) {
         }
       }, [imageGenerating, imageProgress])
 
+      // Button disabled rule mirrors web canSubmitGeneration: model + selected
+      // API Key + valid form. generate() keeps the same local guard as backup.
+      const canSubmit = Boolean(selectedModel()) && apiKeys.selectedId > 0 && validateForm(true) === null
+
       return {
         model: state,
         access,
+        apiKeys,
         selectModel,
+        selectApiKey,
         setField,
         setImageRatio,
         setImageSize,
@@ -4210,6 +4468,7 @@ function studioStatusTone(status) {
         setAdvanced,
         estimate,
         generate,
+        canSubmit,
         refreshTask: () => pollTask(true),
         cancelTask,
         submitFinal,
@@ -4332,7 +4591,10 @@ function studioStatusTone(status) {
           if (typeof win.removeEventListener === 'function') win.removeEventListener('mousedown', onPointerDown)
         }
       }, [open])
-      const selected = options.find(option => option.value === value) || options[0] || { value: '', label: '' }
+      const placeholder = asString(props.placeholder)
+      const selected =
+        options.find(option => option.value === value) ||
+        (placeholder ? { value: '', label: placeholder } : options[0] || { value: '', label: '' })
       function choose(nextValue) {
         setOpen(false)
         if (typeof props.onChange === 'function') props.onChange(nextValue)
@@ -5346,6 +5608,52 @@ function studioStatusTone(status) {
       const imageMode = !imageTab && Boolean(caps.media && caps.media.image_input && form.mode === 'image2video')
       const durationOptions = imageTab ? [] : studioDurationOptions(caps)
 
+      // API Key selector (same web playground logic): shown first in the param
+      // sidebar; hidden while the list loads; disabled placeholder + 去添加 link
+      // when no enabled key exists; placeholder 选择 API Key when cached key is stale.
+      const apiKeyState = controller.apiKeys || { keys: [], status: 'loading', selectedId: 0 }
+      const apiKeyList = asArray(apiKeyState.keys)
+      let apiKeyControl = null
+      if (apiKeyState.status !== 'loading' && apiKeyState.status !== 'locked') {
+        if (apiKeyList.length > 0) {
+          apiKeyControl = StudioField(
+            t('studioApiKeyLabel'),
+            h(ConsoleSelect, {
+              name: 'studioApiKey',
+              value: apiKeyState.selectedId ? String(apiKeyState.selectedId) : '',
+              label: t('studioApiKeyLabel'),
+              placeholder: t('studioApiKeyPlaceholder'),
+              options: apiKeyList.map(item => ({ value: String(item.id), label: studioApiKeyOptionLabel(item) })),
+              onChange: value => controller.selectApiKey(value),
+            }),
+          )
+        } else {
+          const loadError = apiKeyState.status === 'error'
+          apiKeyControl = h(
+            'div',
+            { className: 'cxts-hub-field cxts-hub-studio-apikey' },
+            h(
+              'span',
+              { className: 'cxts-hub-field-label-row' },
+              h('span', { className: 'cxts-hub-field-label' }, t('studioApiKeyLabel')),
+            ),
+            h(ConsoleSelect, {
+              name: 'studioApiKey',
+              value: '',
+              label: t('studioApiKeyLabel'),
+              placeholder: loadError ? t('studioApiKeyUnavailable') : t('studioApiKeyEmpty'),
+              options: [],
+              disabled: true,
+            }),
+            actionButton(
+              { variant: 'ghost', name: 'studioApiKeyAdd', onClick: () => controller.apiKeys && controller.apiKeys.requestCreate() },
+              t('studioApiKeyAdd'),
+            ),
+            loadError ? h('span', { className: 'cxts-hub-field-helper' }, t('studioApiKeyLoadError')) : null,
+          )
+        }
+      }
+
       const notices = []
       if (state.formError) {
         notices.push(
@@ -5584,16 +5892,21 @@ function studioStatusTone(status) {
         'div',
         { className: 'cxts-hub-studio-submit', key: 'studio-submit' },
         actionButton(
-          { variant: 'primary', name: 'studioGenerate', disabled: state.generateBusy, onClick: controller.generate },
+          {
+            variant: 'primary',
+            name: 'studioGenerate',
+            disabled: state.generateBusy || state.quoteBusy || !apiKeyState.selectedId || controller.canSubmit !== true,
+            onClick: controller.generate,
+          },
           state.generateBusy ? t('studioGenerateBusy') : t('studioGenerateAction'),
         ),
       )
 
-      const leftChildren = notices.concat(
+      const leftChildren = [apiKeyControl].concat(notices).concat(
         imageTab
           ? [modelControl, referenceControl, promptControl, negativeControl, imageRatioControl, outputFormatControl, seedControl, submitControl].filter(Boolean)
           : [modeControl, modelControl, videoReferenceControl, promptControl, negativeControl, durationControl, resolutionControl, videoRatioControl, seedControl, submitControl].filter(Boolean),
-      )
+      ).filter(Boolean)
       const left = h('div', { className: 'cxts-hub-studio-params' }, ...leftChildren)
 
       const resultChildren = [

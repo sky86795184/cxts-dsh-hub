@@ -152,7 +152,7 @@ export const LOGIN_METHODS = Object.freeze({
   key: '/api/plugin/login/key',
 })
 /** Version reported to the settings page and the detail section. */
-export const PLUGIN_VERSION = '1.0.0'
+export const PLUGIN_VERSION = '1.1.0'
 /** Declared DSH compatibility range (must match package.json engines.dsh). */
 export const ENGINES_DSH = '^0.3.0-rc.2'
 
@@ -182,6 +182,7 @@ export const VIDEO_ACTIONS = Object.freeze({
  */
 export const STUDIO_ACTIONS = Object.freeze({
   models: 'studio-models',
+  apiKeys: 'studio-api-keys',
 })
 
 /** Fixed image business actions (L-150), all thin proxies over /api/plugin/image/*. */
@@ -1059,6 +1060,72 @@ async function runStudioModels(ctx, runtime, config) {
     ok: false,
     error: failure ?? { code: 'catalog_unavailable', message: '无法读取创想通算模型目录，生成模型暂不可用' },
   }
+}
+
+/**
+ * Studio API Key list (1.1.0): read the signed-in user's own tokens from the
+ * fixed `/api/plugin/api-keys` endpoint. The backend masks every key; this
+ * Host projection only forwards `{id, name, key(masked), status}` so the
+ * Client can mirror the web playground's enabled-key dropdown without ever
+ * receiving a raw API key. The manage URL points at the website API-key page
+ * for the "去添加 →" action when no usable key exists.
+ */
+async function runStudioApiKeys(ctx, account, runtime) {
+  const session = await resolveVideoSession(ctx, account, runtime, '生成')
+  if (session.error) return { ok: false, error: session.error }
+  const result = await callBackend(account, '/api/plugin/api-keys', { method: 'GET', token: session.token })
+  if (!result.ok) return { ok: false, error: adaptVideoError(result.error) }
+  const source = asRecord(result.data)
+  const rows = []
+  for (const item of Array.isArray(source.data) ? source.data : []) {
+    const row = asRecord(item)
+    const rawId = asNonNegativeNumber(row.id)
+    if (rawId === undefined || !Number.isInteger(rawId) || rawId <= 0) continue
+    rows.push({
+      id: rawId,
+      name: asString(row.name) ?? '',
+      key: studioMaskedApiKey(row.key),
+      status: asNonNegativeNumber(row.status) ?? 0,
+    })
+  }
+  const apiBase = asString(account.apiBaseValue) || ''
+  const manageUrl = apiBase.replace(/\/+$/, '') + '/panel/api-keys'
+  return {
+    ok: true,
+    data: {
+      total_count: asNonNegativeNumber(source.total_count) ?? rows.length,
+      data: rows,
+      manage_url: manageUrl,
+    },
+  }
+}
+
+/** Server-side-equivalent display mask; an already-masked key is never re-masked. */
+function studioMaskedApiKey(value) {
+  const raw = asString(value) ?? ''
+  if (!raw) return ''
+  if (raw.includes('****')) return raw
+  const text = raw.startsWith('sk-') ? raw : 'sk-' + raw
+  if (text.length <= 12) return text.slice(0, 3) + '****'
+  return text.slice(0, 6) + '****' + text.slice(-6)
+}
+
+/**
+ * Validate optional `apiKeyId` (or snake_case `api_key_id`) before forwarding
+ * it as the backend's billing subject. Omitted/0 means "not selected" and is
+ * forwarded as absent so the backend returns its canonical required error.
+ */
+function readStudioApiKeyId(source) {
+  const record = asRecord(source)
+  for (const raw of [record.apiKeyId, record.api_key_id]) {
+    if (raw === undefined || raw === null || raw === '' || raw === 0 || raw === '0') continue
+    const id = typeof raw === 'number' ? raw : Number(raw)
+    if (!Number.isInteger(id) || id <= 0) {
+      return { error: { code: 'playground_api_key_invalid', message: 'api_key_id 必须是正整数' } }
+    }
+    return { id }
+  }
+  return { id: undefined }
 }
 
 
@@ -2524,6 +2591,8 @@ function readVideoModel(value, models) {
  */
 function readVideoRequest(kind, body, models) {
   const source = asRecord(body)
+  const apiKey = readStudioApiKeyId(source)
+  if (apiKey.error) return apiKey
   const modelResult = readVideoModel(source.model, models)
   if (modelResult.error) return modelResult
   const spec = modelResult.spec
@@ -2552,6 +2621,7 @@ function readVideoRequest(kind, body, models) {
   if (ratioResult.ratio !== undefined) request.ratio = ratioResult.ratio
   if (media.length > 0) request.media = media
   if (draftResult.flag !== undefined) request.draft = draftResult.flag
+  if (apiKey.id !== undefined) request.api_key_id = apiKey.id
 
   if (kind === 'generate') {
     // 文生视频必须给提示词；图生视频（带素材）可只给素材 —— 与后端
@@ -2618,7 +2688,7 @@ function normalizeVideoQuote(data) {
   const tierName = asString(source.tier_name)
   const total = asNonNegativeNumber(source.estimated_total_cny)
   if (tierName === undefined || total === undefined) return undefined
-  return {
+  const quote = {
     model: asString(source.model) ?? null,
     resolution: asString(source.resolution) ?? null,
     duration: asNonNegativeNumber(source.duration) ?? null,
@@ -2637,6 +2707,21 @@ function normalizeVideoQuote(data) {
     image_input_display: asString(source.image_input_display) ?? '',
     note: asString(source.note) ?? null,
   }
+  // L-150 (1.1.0): when the selected API Key hits an activity, the backend
+  // returns the same promo fields as the web playground quote; forward them
+  // so both channels expose the same server-rendered price contract.
+  if (source.promo_applied === true) {
+    quote.promo_applied = true
+    const rateBP = asNonNegativeNumber(source.promo_customer_pay_rate_bp)
+    if (rateBP !== undefined) quote.promo_customer_pay_rate_bp = rateBP
+    const label = asString(source.promo_discount_label)
+    if (label) quote.promo_discount_label = label
+    const listTotal = asNonNegativeNumber(source.list_total_cny)
+    if (listTotal !== undefined) quote.list_total_cny = listTotal
+    const listDisplay = asString(source.list_total_display)
+    if (listDisplay) quote.list_total_display = listDisplay
+  }
+  return quote
 }
 
 async function runVideoModels(ctx, runtime) {
@@ -2730,13 +2815,17 @@ async function runVideoFinal(ctx, account, runtime, body) {
   }
   // The final call reuses the documented fixed contract: model + resolution are
   // Host constants, the Client only supplies the draft task id.
-  const parsed = readVideoTaskId(asRecord(body).draft_task_id)
+  const source = asRecord(body)
+  const parsed = readVideoTaskId(source.draft_task_id)
   if (parsed.error) return { ok: false, error: parsed.error }
+  const apiKey = readStudioApiKeyId(source)
+  if (apiKey.error) return { ok: false, error: apiKey.error }
   const request = {
     model: VIDEO_FINAL_MODEL,
     resolution: target.draft_to_final.final_resolution || VIDEO_FINAL_RESOLUTION,
     draft_task_id: parsed.taskId,
   }
+  if (apiKey.id !== undefined) request.api_key_id = apiKey.id
   const result = await callBackend(account, '/api/plugin/video/tasks', {
     method: 'POST',
     token: session.token,
@@ -2969,6 +3058,8 @@ function readImageReferences(value, spec) {
  */
 function readImageRequest(kind, body, models) {
   const source = asRecord(body)
+  const apiKey = readStudioApiKeyId(source)
+  if (apiKey.error) return apiKey
   const modelResult = readImageModel(source.model, models)
   if (modelResult.error) return modelResult
   const spec = modelResult.spec
@@ -3023,6 +3114,7 @@ function readImageRequest(kind, body, models) {
   }
 
   const request = { model: spec.id, size, n: countResult.count }
+  if (apiKey.id !== undefined) request.api_key_id = apiKey.id
   if (ratioResult.ratio !== undefined) request.ratio = ratioResult.ratio
   if (formatResult.format !== undefined) request.output_format = formatResult.format
   if (negativeResult.negative !== undefined) request.negative_prompt = negativeResult.negative
@@ -3264,6 +3356,7 @@ function registerAccountCommands(ctx, account, runtime, config) {
     // business commands (L-150): fixed, whitelisted proxies over the CxTS plugin
     // image API; tokens never leave the Host.
     [STUDIO_ACTIONS.models]: () => runStudioModels(ctx, runtime, config),
+    [STUDIO_ACTIONS.apiKeys]: () => runStudioApiKeys(ctx, account, runtime),
     [IMAGE_ACTIONS.quote]: body => runImageQuote(ctx, account, runtime, body),
     [IMAGE_ACTIONS.generate]: body => runImageGenerate(ctx, account, runtime, body),
     [IMAGE_ACTIONS.task]: body => runImageTask(ctx, account, runtime, body),
