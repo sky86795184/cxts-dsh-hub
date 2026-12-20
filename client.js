@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'cxts-hub'
     const PACKAGE_NAME = '@cxts/dsh-hub'
-const PLUGIN_VERSION = '1.1.0'
+const PLUGIN_VERSION = '1.1.1'
     const ENGINES_DSH = '^0.3.0-rc.2'
     const VERIFIED_DSH = '0.3.0-rc.2'
     const HUB_SYMBOL_VIEWBOX = '50 50 600 300'
@@ -1680,6 +1680,7 @@ const PLUGIN_VERSION = '1.1.0'
       '.cxts-hub-select-button:disabled{opacity:.55;cursor:default}',
       '.cxts-hub-select-value{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.cxts-hub-select-caret{flex:none;font-size:10px;line-height:1;color:var(--dsw-alias-label-tertiary,#81858c)}',
+      '.cxts-hub-select-prefix{flex:none;font-size:13px;font-weight:400;line-height:18px;color:var(--dsw-alias-label-secondary,#4b5563);white-space:nowrap}',
       '.cxts-hub-select-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:100;min-width:100%;max-width:min(360px,86vw);max-height:260px;box-sizing:border-box;overflow-y:auto;display:flex;flex-direction:column;gap:2px;padding:4px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-radius:8px;background:var(--dsw-alias-bg-layer-2,#ffffff);box-shadow:0 8px 24px rgba(15,23,42,.16)}',
       '.cxts-hub-select-option{appearance:none;display:block;width:100%;box-sizing:border-box;padding:7px 10px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary,#0f1115);font:inherit;font-size:13px;line-height:20px;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.cxts-hub-select-option:hover{background:var(--dsw-alias-bg-module-platform,#f5f4f1)}',
@@ -2102,6 +2103,7 @@ const PLUGIN_VERSION = '1.1.0'
       '.cxts-hub-usage-assets-grid--three{grid-template-columns:repeat(3,minmax(0,1fr))}',
       '.cxts-hub-usage-asset-card{display:flex;flex-direction:column;gap:6px;min-width:0;box-sizing:border-box;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:12px;background:var(--dsw-alias-bg-module-platform,#f5f4f1)}',
       '.cxts-hub-usage-asset-head{font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary,#4b5563)}',
+      '.cxts-hub-usage-asset-card .cxts-hub-help::after{left:0;right:auto;transform:none;max-width:min(280px,calc(100vw - 96px))}',
       '.cxts-hub-usage-asset-label{font-size:13px;line-height:20px;font-weight:400;color:var(--dsw-alias-label-secondary,#4b5563)}',
       '.cxts-hub-usage-asset-body{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;flex-wrap:wrap}',
       '.cxts-hub-usage-asset-value{font-size:24px;line-height:32px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}',
@@ -2118,7 +2120,9 @@ const PLUGIN_VERSION = '1.1.0'
       '.cxts-hub-usage-filter-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}',
       '.cxts-hub-usage-filter-pill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:8px;background:var(--dsw-alias-bg-layer-1,#ffffff);font-size:13px;color:var(--dsw-alias-label-secondary,#4b5563);cursor:pointer}',
       '.cxts-hub-usage-filter-label{font-size:13px;line-height:18px;color:var(--dsw-alias-label-secondary,#4b5563);white-space:nowrap}',
-      '.cxts-hub-usage-range-select{border:0;background:transparent;font:inherit;font-size:13px;font-weight:500;line-height:18px;color:var(--dsw-alias-label-primary,#0f1115);outline:none;cursor:pointer;padding:0;max-width:140px}',
+      '.cxts-hub-usage-range-select-field.cxts-hub-select-field{display:inline-flex;align-items:center;width:auto;height:32px;padding:0 10px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:8px;background:var(--dsw-alias-bg-layer-1,#ffffff);cursor:pointer}',
+      '.cxts-hub-usage-range-select-field .cxts-hub-select-button{width:auto;gap:6px}',
+      '.cxts-hub-usage-range-select-field .cxts-hub-select-menu{left:0;right:auto;min-width:100%}',
       '.cxts-hub-usage-filter-note{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#81858c)}',
       '.cxts-hub-usage-filter-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}',
       '.cxts-hub-usage-filter-actions .cxts-hub-btn{align-self:center;min-height:32px;padding:5px 12px;font-size:13px}',
@@ -4592,6 +4596,7 @@ function studioStatusTone(status) {
         }
       }, [open])
       const placeholder = asString(props.placeholder)
+      const leading = asString(props.leading)
       const selected =
         options.find(option => option.value === value) ||
         (placeholder ? { value: '', label: placeholder } : options[0] || { value: '', label: '' })
@@ -4625,6 +4630,7 @@ function studioStatusTone(status) {
               if (event && event.key === 'Escape') setOpen(false)
             },
           },
+          leading ? h('span', { className: 'cxts-hub-select-prefix' }, leading) : null,
           h('span', { className: 'cxts-hub-select-value' }, selected.label),
           h('span', { className: 'cxts-hub-select-caret', 'aria-hidden': 'true' }, '\u25be'),
         ),
@@ -9585,53 +9591,303 @@ function Badge(props) {
       )
     }
 
-    function consoleCsvEscape(value) {
-      if (value === undefined || value === null) return ''
-      const text = String(value)
-      if (/[",\r\n]/.test(text)) return '"' + text.replace(/"/g, '""') + '"'
-      return text
+
+    // ---- Usage export (aligned with web Usage/usageExport.mjs) ----------------
+    // CSVs follow the fixed platform/DeepSeek export schema, whose headers and
+    // type labels stay Chinese in both UI locales; they are kept as unicode
+    // escapes here so component code holds no Chinese literals.
+    function consoleCsvCell(value) {
+      const text = String(value === undefined || value === null ? '' : value)
+      return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text
     }
 
-    /** CSV rows come from server `daily_models`; amounts stay verbatim. */
-    function buildUsageCsvText(t, data) {
-      const source = asRecord(data)
-      const header = [
-        t('usageCsvDate'),
-        t('usageCsvModel'),
-        t('usageCsvRequests'),
-        t('usageCsvPromptTokens'),
-        t('usageCsvCachedTokens'),
-        t('usageCsvCompletionTokens'),
-        t('usageCsvAmountCny'),
-      ]
-      const lines = [header.map(consoleCsvEscape).join(',')]
-      for (const item of asArray(source.daily_models)) {
-        const row = asRecord(item)
-        lines.push(
-          [
-            consoleCsvEscape(asString(row.date) || ''),
-            consoleCsvEscape(asString(row.model) || ''),
-            consoleCsvEscape(row.requests),
-            consoleCsvEscape(row.prompt_tokens),
-            consoleCsvEscape(row.cached_tokens),
-            consoleCsvEscape(row.completion_tokens),
-            consoleCsvEscape(row.amount_cny),
-          ].join(','),
-        )
+    function consoleCsv(header, rows) {
+      return '\uFEFF' + [header, ...rows].map(row => row.map(consoleCsvCell).join(',')).join('\r\n') + '\r\n'
+    }
+
+    function consoleCsvFixed(value, digits = 16) {
+      const number = Number(value)
+      if (!Number.isFinite(number)) return (0).toFixed(digits)
+      if (number === 0) return '0.00'
+      return number.toFixed(digits)
+    }
+
+    function consoleUsageShiftDate(dateString, deltaDays) {
+      const parts = String(dateString || '').split('-').map(Number)
+      if (parts.length !== 3 || parts.some(part => !Number.isFinite(part))) return String(dateString || '')
+      const date = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]))
+      date.setUTCDate(date.getUTCDate() + Number(deltaDays || 0))
+      const pad = value => String(value).padStart(2, '0')
+      return String(date.getUTCFullYear()) + '-' + pad(date.getUTCMonth() + 1) + '-' + pad(date.getUTCDate())
+    }
+
+    function consoleUsageCsvTypeLabel(type) {
+      const labels = {
+        request_count: '\u8bf7\u6c42\u6b21\u6570',
+        input_cache_hit_tokens: '\u8f93\u5165\uff08\u547d\u4e2d\u7f13\u5b58\uff09',
+        input_cache_miss_tokens: '\u8f93\u5165\uff08\u672a\u547d\u4e2d\u7f13\u5b58\uff09',
+        output_tokens: '\u8f93\u51fa',
+        seconds: '\u79d2\u6570',
       }
-      return lines.join('\r\n') + '\r\n'
+      return labels[type] || type
     }
 
-    /** UTF-8 BOM CSV download through a browser Blob; never appends to the page body. */
-    function consoleDownloadTextFile(filename, text) {
+    function consoleUsageBoundaries(date) {
+      const raw = String(date || '')
+      const hourMatch = /^(\d{4}-\d{2}-\d{2}) (\d{2}):00$/.exec(raw)
+      if (hourMatch) {
+        const hour = Number(hourMatch[2])
+        const nextDay = hour === 23
+        return {
+          start: raw + ':00',
+          end: (nextDay ? consoleUsageShiftDate(hourMatch[1], 1) : hourMatch[1]) + ' ' + (nextDay ? '00' : String(hour + 1).padStart(2, '0')) + ':00:00',
+        }
+      }
+      return { start: raw + ' 00:00:00', end: consoleUsageShiftDate(raw, 1) + ' 00:00:00' }
+    }
+
+    function consoleUsageDisplayModel(model, modelNameMap) {
+      const display = modelNameMap && typeof modelNameMap.get === 'function' ? modelNameMap.get(model) : ''
+      return String(display || model || '').trim() || model
+    }
+
+    function consoleUsageExportRows(data, tokenModels, dailyModels, selectedKey) {
+      const wanted = asString(selectedKey) || 'all'
+      const tokenRows = []
+      for (const raw of asArray(tokenModels)) {
+        const row = asRecord(raw)
+        const tokenName = asString(row.token_name) || ''
+        if (wanted !== 'all' && tokenName !== wanted) continue
+        const date = asString(row.date) || ''
+        const modelName = asString(row.model) || ''
+        if (!date || !modelName) continue
+        const promptTokens = asNumber(row.prompt_tokens) || 0
+        const completionTokens = asNumber(row.completion_tokens) || 0
+        tokenRows.push({
+          date,
+          tokenName,
+          modelName,
+          requests: asNumber(row.requests) || 0,
+          promptTokens,
+          completionTokens,
+          cachedTokens: asNumber(row.cached_tokens) || 0,
+          tokens: asNumber(row.total_tokens) !== undefined ? asNumber(row.total_tokens) : promptTokens + completionTokens,
+          inputPriceCny: asNumber(row.input_price_cny),
+          cachedPriceCny: asNumber(row.cached_price_cny),
+          outputPriceCny: asNumber(row.output_price_cny),
+          seconds: asNumber(row.seconds) || 0,
+          cashCny: asNumber(row.cash_cny),
+          giftCny: asNumber(row.gift_cny),
+          totalCny: asNumber(row.amount_cny) || 0,
+        })
+      }
+      if (tokenRows.length > 0) return tokenRows
+      const modelRows = []
+      for (const raw of asArray(dailyModels)) {
+        const row = asRecord(raw)
+        const date = asString(row.date) || ''
+        const modelName = asString(row.model) || ''
+        if (!date || !modelName) continue
+        const promptTokens = asNumber(row.prompt_tokens) || 0
+        const completionTokens = asNumber(row.completion_tokens) || 0
+        modelRows.push({
+          date,
+          modelName,
+          requests: asNumber(row.requests) || 0,
+          promptTokens,
+          completionTokens,
+          cachedTokens: asNumber(row.cached_tokens) || 0,
+          tokens: asNumber(row.total_tokens) !== undefined ? asNumber(row.total_tokens) : promptTokens + completionTokens,
+          seconds: asNumber(row.seconds) || 0,
+          cashCny: asNumber(row.cash_cny),
+          giftCny: asNumber(row.gift_cny),
+          totalCny: asNumber(row.amount_cny) || 0,
+        })
+      }
+      return modelRows
+    }
+
+    // Port of web Usage/usageExport.mjs buildOfficialUsageCsvFiles (daily fallback
+    // path, also used by the web page whenever cache split or video seconds are
+    // present). Cost CSV: date x model with cash/gift/total. Amount CSV: date x
+    // model x API Key x type with unit price and quantity, including seconds rows.
+    function buildOfficialUsageCsvFiles(props) {
+      const source = asArray(props && props.rows)
+      const userId = props && props.userId !== undefined && props.userId !== null ? props.userId : ''
+      const maskedKeyByName = props && props.maskedKeyByName
+      const modelDisplayNameByName = props && props.modelDisplayNameByName
+      const costMap = new Map()
+      const amountRows = []
+      const costHeaderBase = ['\u7528\u6237ID', '\u5f00\u59cb\u65f6\u95f4', '\u7ed3\u675f\u65f6\u95f4', '\u6a21\u578b', '\u6a21\u578b\u540d\u79f0']
+      const amountHeader = ['\u7528\u6237ID', '\u5f00\u59cb\u65f6\u95f4', '\u7ed3\u675f\u65f6\u95f4', '\u6a21\u578b', '\u6a21\u578b\u540d\u79f0', 'API Key \u540d\u79f0', 'API Key', '\u7c7b\u578b', '\u5355\u4ef7', '\u6570\u91cf']
+      for (const row of source) {
+        const date = String(row && row.date || '')
+        if (!/^\d{4}-\d{2}-\d{2}( \d{2}:00)?$/.test(date)) continue
+        const model = String(row && row.modelName || '').trim() || '\u672a\u547d\u540d\u6a21\u578b'
+        const displayModel = consoleUsageDisplayModel(model, modelDisplayNameByName)
+        const tokenName = String(row && row.tokenName || '').trim() || '\u672a\u547d\u540d API Key'
+        const tokens = Number(row && row.tokens) || 0
+        const total = Number(row && row.totalCny) || 0
+        const cashRaw = Number(row && row.cashCny)
+        const giftRaw = Number(row && row.giftCny)
+        const cash = Number.isFinite(cashRaw) ? cashRaw : total
+        const gift = Number.isFinite(giftRaw) ? giftRaw : 0
+        const seconds = Number(row && row.seconds) || 0
+        const boundary = consoleUsageBoundaries(date)
+        if (cash > 0 || gift > 0) {
+          const key = date + '|' + model
+          const existing = costMap.get(key) || { date, model, displayModel, start: boundary.start, end: boundary.end, cash: 0, gift: 0 }
+          existing.cash += cash
+          existing.gift += gift
+          costMap.set(key, existing)
+        }
+        const prompt = Number(row && row.promptTokens) || 0
+        const completion = Number(row && row.completionTokens) || 0
+        const cached = Number(row && row.cachedTokens) || 0
+        const inputHit = Math.min(Math.max(cached, 0), Math.max(prompt, 0))
+        const inputMiss = prompt > 0 ? Math.max(0, prompt - inputHit) : tokens
+        const outputTokens = completion
+        const tokenTotal = inputHit + inputMiss + outputTokens
+        const blendedPrice = tokenTotal > 0 ? total / tokenTotal : 0
+        const inputPrice = Number(row && row.inputPriceCny) > 0 ? Number(row.inputPriceCny) : blendedPrice
+        const cachedPrice = Number(row && row.cachedPriceCny) > 0 ? Number(row.cachedPriceCny) : blendedPrice
+        const outputPrice = Number(row && row.outputPriceCny) > 0 ? Number(row.outputPriceCny) : blendedPrice
+        const maskedKey = maskedKeyByName && typeof maskedKeyByName.get === 'function' ? maskedKeyByName.get(tokenName) || '' : ''
+        const pushTokenRow = (type, amount, price) => {
+          if (!(amount > 0)) return
+          amountRows.push([userId, boundary.start, boundary.end, model, displayModel, tokenName, maskedKey, consoleUsageCsvTypeLabel(type), consoleCsvFixed(price), amount])
+        }
+        amountRows.push([userId, boundary.start, boundary.end, model, displayModel, tokenName, maskedKey, consoleUsageCsvTypeLabel('request_count'), '', Number(row && row.requests) || 0])
+        pushTokenRow('input_cache_hit_tokens', inputHit, cachedPrice)
+        pushTokenRow('input_cache_miss_tokens', inputMiss, inputPrice)
+        pushTokenRow('output_tokens', outputTokens, outputPrice)
+        if (seconds > 0) {
+          amountRows.push([userId, boundary.start, boundary.end, model, displayModel, tokenName, maskedKey, consoleUsageCsvTypeLabel('seconds'), total > 0 ? consoleCsvFixed(total / seconds) : '', seconds])
+        }
+      }
+      const costRows = [...costMap.values()].sort((left, right) => left.date.localeCompare(right.date) || left.model.localeCompare(right.model))
+      const hasGift = costRows.some(row => Number(row.gift) > 0)
+      const costHeader = hasGift
+        ? [...costHeaderBase, '\u73b0\u91d1\u5b9e\u4ed8', '\u8d60\u9001\u4f59\u989d', '\u6d88\u8d39\u5408\u8ba1']
+        : [...costHeaderBase, '\u6d88\u8d39\u91d1\u989d']
+      const costLines = costRows.map(row => {
+        const base = [userId, row.start, row.end, row.model, row.displayModel]
+        const total = Number(row.cash) + Number(row.gift)
+        return hasGift
+          ? [...base, consoleCsvFixed(row.cash), consoleCsvFixed(row.gift), consoleCsvFixed(total)]
+          : [...base, consoleCsvFixed(total)]
+      })
+      return { costCsv: consoleCsv(costHeader, costLines), amountCsv: consoleCsv(amountHeader, amountRows) }
+    }
+
+    function consoleUtf8Bytes(text) {
+      if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(String(text))
+      const encoded = unescape(encodeURIComponent(String(text)))
+      const bytes = new Uint8Array(encoded.length)
+      for (let index = 0; index < encoded.length; index += 1) bytes[index] = encoded.charCodeAt(index)
+      return bytes
+    }
+
+    const CONSOLE_ZIP_CRC_TABLE = (() => {
+      const table = new Uint32Array(256)
+      for (let index = 0; index < 256; index += 1) {
+        let value = index
+        for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1
+        table[index] = value >>> 0
+      }
+      return table
+    })()
+
+    function consoleZipCrc32(bytes) {
+      let crc = 0xffffffff
+      for (let index = 0; index < bytes.length; index += 1) crc = CONSOLE_ZIP_CRC_TABLE[(crc ^ bytes[index]) & 0xff] ^ (crc >>> 8)
+      return (crc ^ 0xffffffff) >>> 0
+    }
+
+    function consoleZipU16(value) { return [value & 0xff, (value >>> 8) & 0xff] }
+    function consoleZipU32(value) { return [value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff] }
+    function consoleZipConcat(parts) {
+      const total = parts.reduce((sum, part) => sum + part.length, 0)
+      const out = new Uint8Array(total)
+      let offset = 0
+      for (const part of parts) { out.set(part, offset); offset += part.length }
+      return out
+    }
+
+    /** Minimal store-only ZIP (UTF-8 names), matching web buildZip for cost/amount CSVs. */
+    function consoleBuildZip(files) {
+      const encoder = consoleUtf8Bytes
+      const entries = asArray(files).map(file => {
+        const name = encoder(file.name)
+        const data = encoder(file.content)
+        return { name, data, crc: consoleZipCrc32(data) }
+      })
+      const localParts = []
+      const centralParts = []
+      let offset = 0
+      for (const entry of entries) {
+        const local = new Uint8Array(30 + entry.name.length + entry.data.length)
+        local.set([0x50, 0x4b, 0x03, 0x04], 0)
+        local.set(consoleZipU16(20), 4)
+        local.set(consoleZipU16(0x0800), 6)
+        local.set(consoleZipU16(0), 8)
+        local.set(consoleZipU16(0), 10)
+        local.set(consoleZipU16(0), 12)
+        local.set(consoleZipU32(entry.crc), 14)
+        local.set(consoleZipU32(entry.data.length), 18)
+        local.set(consoleZipU32(entry.data.length), 22)
+        local.set(consoleZipU16(entry.name.length), 26)
+        local.set(consoleZipU16(0), 28)
+        local.set(entry.name, 30)
+        local.set(entry.data, 30 + entry.name.length)
+        localParts.push(local)
+        const central = new Uint8Array(46 + entry.name.length)
+        central.set([0x50, 0x4b, 0x01, 0x02], 0)
+        central.set(consoleZipU16(20), 4)
+        central.set(consoleZipU16(20), 6)
+        central.set(consoleZipU16(0x0800), 8)
+        central.set(consoleZipU16(0), 10)
+        central.set(consoleZipU16(0), 12)
+        central.set(consoleZipU16(0), 14)
+        central.set(consoleZipU32(entry.crc), 16)
+        central.set(consoleZipU32(entry.data.length), 20)
+        central.set(consoleZipU32(entry.data.length), 24)
+        central.set(consoleZipU16(entry.name.length), 28)
+        central.set(consoleZipU16(0), 30)
+        central.set(consoleZipU16(0), 32)
+        central.set(consoleZipU16(0), 34)
+        central.set(consoleZipU16(0), 36)
+        central.set(consoleZipU32(0), 38)
+        central.set(consoleZipU32(offset), 42)
+        central.set(entry.name, 46)
+        centralParts.push(central)
+        offset += local.length
+      }
+      const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0)
+      const end = new Uint8Array(22)
+      end.set([0x50, 0x4b, 0x05, 0x06], 0)
+      end.set(consoleZipU16(0), 4)
+      end.set(consoleZipU16(0), 6)
+      end.set(consoleZipU16(entries.length), 8)
+      end.set(consoleZipU16(entries.length), 10)
+      end.set(consoleZipU32(centralSize), 12)
+      end.set(consoleZipU32(offset), 16)
+      end.set(consoleZipU16(0), 20)
+      return consoleZipConcat([...localParts, ...centralParts, end])
+    }
+
+    function consoleBuildUsageExportZipFilename(startDate, endDate) {
+      return 'usage_data_' + startDate + '_' + endDate + '.zip'
+    }
+
+    /** Download raw bytes through a Blob URL; never appends anything to the page body. */
+    function consoleDownloadBytesFile(filename, bytes, mime) {
       try {
         const BlobCtor = (win && win.Blob) || (typeof Blob !== 'undefined' ? Blob : undefined)
         const UrlCtor = (win && (win.URL || win.webkitURL)) || (typeof URL !== 'undefined' ? URL : undefined)
         const doc = (win && win.document) || (typeof document !== 'undefined' ? document : undefined)
-        if (!BlobCtor || !UrlCtor || typeof UrlCtor.createObjectURL !== 'function' || !doc || typeof doc.createElement !== 'function') {
-          return false
-        }
-        const blob = new BlobCtor(['\uFEFF' + String(text)], { type: 'text/csv;charset=utf-8' })
+        if (!BlobCtor || !UrlCtor || typeof UrlCtor.createObjectURL !== 'function' || !doc || typeof doc.createElement !== 'function') return false
+        const blob = new BlobCtor([bytes], { type: mime || 'application/octet-stream' })
         const url = UrlCtor.createObjectURL(blob)
         const link = doc.createElement('a')
         link.href = url
@@ -9644,11 +9900,7 @@ function Badge(props) {
         }
         link.click()
         if (typeof UrlCtor.revokeObjectURL === 'function') {
-          try {
-            UrlCtor.revokeObjectURL(url)
-          } catch {
-            // Revoking the temporary URL is best-effort.
-          }
+          try { UrlCtor.revokeObjectURL(url) } catch { /* best-effort */ }
         }
         return true
       } catch {
@@ -10110,6 +10362,18 @@ function Badge(props) {
       const balanceData = asRecord(balanceQuery.data)
       const balance = asRecord(balanceData.balance)
       const directoryData = asRecord(directoryQuery.data)
+      const usageModelNameMap = (() => {
+        const map = new Map()
+        for (const list of [directoryData.chat_models, directoryData.video_models, directoryData.image_models]) {
+          for (const raw of asArray(list)) {
+            const item = asRecord(raw)
+            const id = asString(item.id) || ''
+            const name = asString(item.name) || ''
+            if (id && name && !map.has(id)) map.set(id, name)
+          }
+        }
+        return map
+      })()
       const loaded = signedIn && Boolean(usage.data) && !usage.loading && !usage.error
       const balanceReady = signedIn && Boolean(balanceQuery.data) && !balanceQuery.loading && !balanceQuery.error
       const dates = daily.map(item => asString(item.date) || '').filter(Boolean)
@@ -10187,16 +10451,49 @@ function Badge(props) {
         setExportState('')
         usage.reload()
       }
-      function exportCsv() {
+      async function exportCsv() {
         if (!loaded || dailyModels.length === 0) return
         setExportState('')
         try {
-          const exportData =
-            selectedKey === 'all'
-              ? usage.data
-              : { ...data, totals, daily, models, daily_models: dailyModels }
-          const text = buildUsageCsvText(t, exportData)
-          const ok = consoleDownloadTextFile('cxts-usage-' + days + 'd.csv', text)
+          // Refresh key masks at export time (same name -> masked key mapping as
+          // the web usage page's /api/token/ load); waiting for it avoids a stale
+          // empty mapping on the first click. Failure falls back to blank masks.
+          const maskedKeyByName = new Map()
+          try {
+            const keysResult = await hostCommand('studio-api-keys', {})
+            if (keysResult.ok) {
+              for (const raw of asArray(asRecord(keysResult.data).data)) {
+                const item = asRecord(raw)
+                const name = asString(item.name) || ''
+                const key = asString(item.key) || ''
+                if (name && !maskedKeyByName.has(name)) maskedKeyByName.set(name, key)
+              }
+            }
+          } catch {
+            // Mask mapping is best-effort, mirroring the web usage page.
+          }
+          const exportRows = consoleUsageExportRows(data, tokenModels, rawDailyModels, selectedKey)
+          const balanceUser = asRecord(balanceData.user)
+          const statusUser = asRecord(status && status.user)
+          const userId = balanceUser.id !== undefined ? balanceUser.id : statusUser.id !== undefined ? statusUser.id : ''
+          const files = buildOfficialUsageCsvFiles({
+            rows: exportRows,
+            userId,
+            maskedKeyByName,
+            modelDisplayNameByName: usageModelNameMap,
+          })
+          const period = asRecord(data.period)
+          const dayDates = asArray(data.daily)
+            .map(item => asString(asRecord(item).date) || '')
+            .filter(Boolean)
+            .sort()
+          const startDate = asString(period.start) || dayDates[0] || ''
+          const endDate = asString(period.end) || dayDates[dayDates.length - 1] || ''
+          const zip = consoleBuildZip([
+            { name: 'cost-' + startDate + '_' + endDate + '.csv', content: files.costCsv },
+            { name: 'amount-' + startDate + '_' + endDate + '.csv', content: files.amountCsv },
+          ])
+          const ok = consoleDownloadBytesFile(consoleBuildUsageExportZipFilename(startDate, endDate), zip, 'application/zip')
           setExportState(ok ? 'done' : 'failed')
         } catch {
           setExportState('failed')
@@ -10247,26 +10544,20 @@ function Badge(props) {
         )
       }
 
-      const rangeSelect = h(
-        'div',
-        { className: 'cxts-hub-usage-filter-pill' },
-        h('span', { className: 'cxts-hub-usage-filter-label' }, t('usageRangeGroupLabel')),
-        h(
-          ConsoleSelect,
-          {
-            name: 'usageRange',
-            compact: true,
-            label: t('usageRangeGroupLabel'),
-            value: String(days),
-            disabled: !signedIn,
-            options: rangeOptions.map(option => ({ value: String(option[0]), label: t(option[1]) })),
-            onChange: value => {
-              const next = Number(value)
-              if (Number.isFinite(next)) changeRange(next)
-            },
-          },
-        ),
-      )
+      const rangeSelect = h(ConsoleSelect, {
+        name: 'usageRange',
+        compact: true,
+        className: 'cxts-hub-usage-range-select-field',
+        leading: t('usageRangeGroupLabel'),
+        label: t('usageRangeGroupLabel'),
+        value: String(days),
+        disabled: !signedIn,
+        options: rangeOptions.map(option => ({ value: String(option[0]), label: t(option[1]) })),
+        onChange: value => {
+          const next = Number(value)
+          if (Number.isFinite(next)) changeRange(next)
+        },
+      })
       const updatedAt = data.updated_at
       const exportNotice =
         exportState === 'done'
