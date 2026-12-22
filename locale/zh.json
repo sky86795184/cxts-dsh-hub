@@ -593,7 +593,7 @@
     "modelsSearchPlaceholder": "搜索模型名称或 ID",
     "modelsFilterTypeLabel": "类型",
     "modelsTypeAll": "全部",
-    "modelsTypeChat": "对话",
+    "modelsTypeChat": "文本",
     "modelsTypeVideo": "视频",
     "modelsTypeImage": "图像",
     "modelsFilterVisibilityLabel": "状态",

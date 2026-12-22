@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'cxts-hub'
     const PACKAGE_NAME = '@cxts/dsh-hub'
-const PLUGIN_VERSION = '1.1.4'
+const PLUGIN_VERSION = '1.1.5'
     const ENGINES_DSH = '^0.3.0-rc.2'
     const VERIFIED_DSH = '0.3.0-rc.2'
     const HUB_SYMBOL_VIEWBOX = '50 50 600 300'
@@ -646,7 +646,7 @@ const PLUGIN_VERSION = '1.1.4'
       "modelsSearchPlaceholder": "搜索模型名称或 ID",
       "modelsFilterTypeLabel": "类型",
       "modelsTypeAll": "全部",
-      "modelsTypeChat": "对话",
+      "modelsTypeChat": "文本",
       "modelsTypeVideo": "视频",
       "modelsTypeImage": "图像",
       "modelsFilterVisibilityLabel": "状态",
@@ -1900,6 +1900,9 @@ const PLUGIN_VERSION = '1.1.4'
       '.cxts-hub-console-empty--plain{border:0;background:transparent;padding:16px 8px;min-height:120px;gap:0}',
       '.cxts-hub-console-empty-mark{width:40px;height:40px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:var(--dsw-alias-bg-layer-1,#ffffff);border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));color:var(--dsw-alias-label-secondary,#4b5563);font-size:18px;line-height:1;flex:none}',
       '.cxts-hub-console-empty-title{margin:0;font-size:14px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115)}',
+      '.cxts-hub-spinner{display:inline-block;box-sizing:border-box;border-radius:50%;border:2px solid var(--dsw-alias-border-l2,rgba(0,0,0,.14));border-top-color:var(--dsw-alias-brand-primary,#2563eb);animation:cxts-hub-spin .8s linear infinite;flex:none;vertical-align:middle}',
+      '@keyframes cxts-hub-spin{to{transform:rotate(360deg)}}',
+      '.cxts-hub-loading-inline{display:inline-flex;align-items:center;gap:8px;min-width:0}',
       '.cxts-hub-console-model-group{display:flex;flex-direction:column;gap:10px;min-width:0}',
       '.cxts-hub-console-model-group-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}',
       '.cxts-hub-console-model-group-title{margin:0;font-size:14px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115)}',
@@ -6354,7 +6357,12 @@ function studioStatusTone(status) {
             'div',
             { className: 'cxts-hub-history-list' },
             history.status === 'loading'
-              ? h('div', { className: 'cxts-hub-history-empty' }, t('studioHistoryLoading'))
+              ? h(
+                  'div',
+                  { className: 'cxts-hub-history-empty cxts-hub-loading-inline' },
+                  h('span', { className: 'cxts-hub-spinner', style: { width: 14, height: 14 }, 'aria-hidden': 'true' }),
+                  t('studioHistoryLoading'),
+                )
               : null,
             history.status === 'unavailable'
               ? h(
@@ -6468,7 +6476,14 @@ function studioStatusTone(status) {
           { className: 'cxts-hub-card cxts-hub-studio', id: 'cxts-hub-studio' },
           header,
           h('p', { className: 'cxts-hub-hint' }, access.reason),
-          catalog.loading ? h('p', { className: 'cxts-hub-hint' }, t('studioHintLoading')) : h('p', { className: 'cxts-hub-hint' }, t('studioNoModels')),
+          catalog.loading
+            ? h(
+                'p',
+                { className: 'cxts-hub-hint cxts-hub-loading-inline' },
+                h('span', { className: 'cxts-hub-spinner', style: { width: 14, height: 14 }, 'aria-hidden': 'true' }),
+                t('studioHintLoading'),
+              )
+            : h('p', { className: 'cxts-hub-hint' }, t('studioNoModels')),
           notices,
           h(
             'div',
@@ -6849,7 +6864,7 @@ function Badge(props) {
       const state = props.consoleState || CONSOLE_FALLBACK_STATE
       const settings = state.settings || {}
       const enabled = state.settings ? settings.catalogEnabled !== false : true
-      const busy = state.saving === true || state.loading === true
+      const busy = state.loading === true || Boolean(state.pendingKeys && state.pendingKeys.catalogEnabled) || state.savingKey === 'catalogEnabled'
 
       async function toggle() {
         if (busy) return
@@ -6904,7 +6919,7 @@ function Badge(props) {
       const store = props.console
       const state = props.consoleState || CONSOLE_FALLBACK_STATE
       const settings = state.settings
-      const busy = state.saving === true || state.loading === true
+      const loadingSettings = state.loading === true
       const features = [
         {
           key: 'showModelDiscount',
@@ -6920,7 +6935,7 @@ function Badge(props) {
         },
       ]
       async function toggle(key, enabled) {
-        if (busy) return
+        if (loadingSettings || (state.pendingKeys && state.pendingKeys[key]) || state.savingKey === key) return
         if (!store || typeof store.saveSetting !== 'function') return
         await store.saveSetting(key, !enabled)
       }
@@ -6934,6 +6949,7 @@ function Badge(props) {
         ),
         ...features.map(feature => {
           const enabled = settings ? settings[feature.key] !== false : true
+          const featureBusy = loadingSettings || Boolean(state.pendingKeys && state.pendingKeys[feature.key]) || state.savingKey === feature.key
           return h(
             'div',
             { className: 'cxts-hub-row', key: feature.key },
@@ -6952,7 +6968,7 @@ function Badge(props) {
                 className: 'cxts-hub-console-switch',
                 'aria-checked': enabled ? 'true' : 'false',
                 'aria-label': feature.title,
-                disabled: busy,
+                disabled: featureBusy,
                 onClick: () => toggle(feature.key, enabled),
               },
               h(
@@ -7113,6 +7129,8 @@ function Badge(props) {
       loading: false,
       error: null,
       saving: false,
+      savingKey: null,
+      pendingKeys: {},
       saveError: null,
       slotAvailable: false,
       registered: false,
@@ -7533,11 +7551,11 @@ function Badge(props) {
         if (state.saving) return { ok: false, error: { code: 'busy' } }
         const wanted = next === true
         const leavePanel = !options || options.leavePanel !== false
-        update({ saving: true, saveError: null })
+        update({ saving: true, savingKey: 'sidebarEntry', saveError: null })
         const result = await hostCommand('console-save-settings', { sidebarEntry: wanted })
         if (disposed) return result
         if (!result.ok) {
-          update({ saving: false, saveError: result })
+          update({ saving: false, savingKey: null, saveError: result })
           return { ok: false, error: result }
         }
         const raw = asRecord(readConsoleSettingsPayload(result.data))
@@ -7551,7 +7569,7 @@ function Badge(props) {
           },
         }
         const settings = normalizeConsoleSettings(merged)
-        update({ settings, saving: false, saveError: null })
+        update({ settings, saving: false, savingKey: null, saveError: null })
         if (settings.sidebarEntry !== false) {
           installSlots()
         } else {
@@ -7565,11 +7583,11 @@ function Badge(props) {
         const id = asString(modelId)
         if (!id || id.length > 200) return { ok: false, error: { code: 'invalid_request' } }
         if (state.saving) return { ok: false, error: { code: 'busy' } }
-        update({ saving: true, saveError: null })
+        update({ saving: true, savingKey: 'modelVisibility:' + id, saveError: null })
         const result = await hostCommand('console-save-settings', { modelVisibility: { [id]: enabled === true } })
         if (disposed) return result
         if (!result.ok) {
-          update({ saving: false, saveError: result })
+          update({ saving: false, savingKey: null, saveError: result })
           return { ok: false, error: result }
         }
         const raw = asRecord(readConsoleSettingsPayload(result.data))
@@ -7591,7 +7609,7 @@ function Badge(props) {
           },
         }
         const settings = normalizeConsoleSettings(merged)
-        update({ settings, saving: false, saveError: null })
+        update({ settings, saving: false, savingKey: null, saveError: null })
         return { ok: true, settings }
       }
 
@@ -7599,18 +7617,21 @@ function Badge(props) {
       async function saveSetting(key, enabled) {
         const allowed = ['catalogEnabled', 'showModelDiscount', 'showComposerAccount']
         if (!allowed.includes(key)) return { ok: false, error: { code: 'invalid_request' } }
-        if (state.saving) return { ok: false, error: { code: 'busy' } }
+        if (state.pendingKeys && state.pendingKeys[key]) return { ok: false, error: { code: 'busy' } }
         const wanted = enabled === true
-        update({ saving: true, saveError: null })
+        update({ saving: true, savingKey: key, pendingKeys: { ...(state.pendingKeys || {}), [key]: true }, saveError: null })
         const result = await hostCommand('console-save-settings', { [key]: wanted })
         if (disposed) return result
+        const remaining = { ...(state.pendingKeys || {}) }
+        delete remaining[key]
         if (!result.ok) {
-          update({ saving: false, saveError: result })
+          update({ saving: Object.keys(remaining).length > 0, savingKey: Object.keys(remaining)[0] || null, pendingKeys: remaining, saveError: result })
           return { ok: false, error: result }
         }
         const raw = asRecord(readConsoleSettingsPayload(result.data))
+        const currentSettings = state.settings || normalizeConsoleSettings({})
         const merged = {
-          ...(state.settings || normalizeConsoleSettings({})),
+          ...currentSettings,
           ...raw,
           [key]: raw[key] === true || raw[key] === false ? raw[key] : wanted,
           account: {
@@ -7618,8 +7639,12 @@ function Badge(props) {
             ...asRecord(raw.account),
           },
         }
+        // 并发保存不同开关时，保留其它仍在保存中的开关的乐观值，避免较早响应覆盖较新状态。
+        for (const pendingKey of Object.keys(remaining)) {
+          if (Object.prototype.hasOwnProperty.call(currentSettings, pendingKey)) merged[pendingKey] = currentSettings[pendingKey]
+        }
         const settings = normalizeConsoleSettings(merged)
-        update({ settings, saving: false, saveError: null })
+        update({ settings, saving: Object.keys(remaining).length > 0, savingKey: Object.keys(remaining)[0] || null, pendingKeys: remaining, saveError: null })
         return { ok: true, settings }
       }
 
@@ -7627,11 +7652,11 @@ function Badge(props) {
       async function saveModelOrder(order) {
         if (state.saving) return { ok: false, error: { code: 'busy' } }
         const nextOrder = normalizeModelOrder(order)
-        update({ saving: true, saveError: null })
+        update({ saving: true, savingKey: 'modelOrder', saveError: null })
         const result = await hostCommand('console-save-settings', { modelOrder: nextOrder })
         if (disposed) return result
         if (!result.ok) {
-          update({ saving: false, saveError: result })
+          update({ saving: false, savingKey: null, saveError: result })
           return { ok: false, error: result }
         }
         const raw = asRecord(readConsoleSettingsPayload(result.data))
@@ -7645,7 +7670,7 @@ function Badge(props) {
           },
         }
         const settings = normalizeConsoleSettings(merged)
-        update({ settings, saving: false, saveError: null })
+        update({ settings, saving: false, savingKey: null, saveError: null })
         return { ok: true, settings }
       }
 
@@ -8225,7 +8250,7 @@ function Badge(props) {
           h(
             'span',
             { key: 'recharge', className: 'cxts-hub-account-pill-balance' },
-            t('composerBalanceRecharge') + ' ' + consoleAmount(recharge),
+            t('composerBalanceRecharge') + ' ' + consoleFormatUsageCardCny(recharge),
           ),
         )
       }
@@ -8234,7 +8259,7 @@ function Badge(props) {
           h(
             'span',
             { key: 'gift', className: 'cxts-hub-account-pill-balance' },
-            t('composerBalanceGift') + ' ' + consoleAmount(gift),
+            t('composerBalanceGift') + ' ' + consoleFormatUsageCardCny(gift),
           ),
         )
       }
@@ -8302,7 +8327,7 @@ function Badge(props) {
               'div',
               { className: 'cxts-hub-account-pop-cell' },
               h('span', { className: 'cxts-hub-account-pop-cell-label' }, t('overviewBalanceAvailable')),
-              h('span', { className: 'cxts-hub-account-pop-cell-value' }, consoleAmount(balance.available_cny)),
+              h('span', { className: 'cxts-hub-account-pop-cell-value' }, consoleFormatUsageCardCny(balance.available_cny)),
             ),
             h(
               'div',
@@ -9480,7 +9505,13 @@ function Badge(props) {
         { className: 'cxts-hub-console-empty' + (plain ? ' cxts-hub-console-empty--plain' : '') },
         plain
           ? null
-          : h('span', { className: 'cxts-hub-console-empty-mark', 'aria-hidden': 'true' }, props.mark || '\u2014'),
+          : h(
+              'span',
+              { className: 'cxts-hub-console-empty-mark', 'aria-hidden': 'true' },
+              props.loading === true
+                ? h('span', { className: 'cxts-hub-spinner', style: { width: 20, height: 20 }, role: 'status', 'aria-label': props.title || 'loading' })
+                : props.mark || '\u2014',
+            ),
         props.title ? h('p', { className: 'cxts-hub-console-empty-title' }, props.title) : null,
         props.hint ? h('p', { className: 'cxts-hub-hint' }, props.hint) : null,
         props.children || null,
@@ -10254,13 +10285,20 @@ function Badge(props) {
           usageAssets,
         ),
         !signedIn ? h('p', { className: 'cxts-hub-hint' }, t('overviewSignedOutBalance')) : null,
-        overviewLoading ? h('p', { className: 'cxts-hub-hint' }, t('overviewLoading')) : null,
+        overviewLoading
+          ? h(
+              'p',
+              { className: 'cxts-hub-hint cxts-hub-loading-inline', role: 'status' },
+              h('span', { className: 'cxts-hub-spinner', style: { width: 14, height: 14 }, 'aria-hidden': 'true' }),
+              t('overviewLoading'),
+            )
+          : null,
       )
 
-      const serviceBusy = consoleState.saving === true || consoleState.loading === true
+      const serviceBusy = key => consoleState.loading === true || Boolean(consoleState.pendingKeys && consoleState.pendingKeys[key]) || consoleState.savingKey === key
       const serviceEnabled = key => (consoleState.settings ? consoleState.settings[key] !== false : true)
       async function toggleServiceSetting(key) {
-        if (serviceBusy) return
+        if (serviceBusy(key)) return
         if (!store || typeof store.saveSetting !== 'function') return
         await store.saveSetting(key, !serviceEnabled(key))
       }
@@ -10312,7 +10350,7 @@ function Badge(props) {
               className: 'cxts-hub-console-switch',
               'aria-checked': enabled ? 'true' : 'false',
               'aria-label': item.title,
-              disabled: serviceBusy,
+              disabled: serviceBusy(item.key),
               onClick: () => toggleServiceSetting(item.key),
             },
             h(
@@ -10387,7 +10425,7 @@ function Badge(props) {
           actionButton({ variant: 'ghost', name: 'overviewRetry', onClick: overview.reload }, t('overviewRetry')),
         )
       } else if (overviewLoading) {
-        trendBody = h(ConsoleEmptyState, { title: t('overviewLoading') })
+        trendBody = h(ConsoleEmptyState, { loading: true, title: t('overviewLoading') })
       } else if (trendRows.length === 0) {
     trendBody = h(ConsoleEmptyState, { plain: true, title: t('commonNoData') })
       } else {
@@ -11036,7 +11074,7 @@ function Badge(props) {
           actionButton({ variant: 'ghost', name: 'usageRetry', onClick: reloadUsage }, t('usageRetry')),
         )
       } else if (usage.loading && !usage.data) {
-        statusBody = h(ConsoleEmptyState, { title: t('usageLoading') })
+        statusBody = h(ConsoleEmptyState, { loading: true, title: t('usageLoading') })
       } else if (loaded && !hasUsage) {
         statusBody = h(ConsoleEmptyState, { plain: true, title: t('commonNoData') })
       } else {
@@ -11378,7 +11416,7 @@ function Badge(props) {
             header,
             catalogControl,
             catalogNotice,
-            h(ConsoleEmptyState, { title: t('modelsLoading') }),
+            h(ConsoleEmptyState, { loading: true, title: t('modelsLoading') }),
           ),
         )
       }
@@ -12001,8 +12039,8 @@ function Badge(props) {
       const settings = state.settings
       const enabled = settings ? settings.sidebarEntry !== false : true
       const unsupported = !state.slotAvailable
-      const busy = state.saving === true
-      const disabled = busy || state.loading === true || unsupported
+      const busy = state.loading === true || Boolean(state.pendingKeys && state.pendingKeys.sidebarEntry) || state.savingKey === 'sidebarEntry'
+      const disabled = busy || unsupported
       const title = studioFormat(t, 'appearanceSidebarLabel', { title: t('hubTitle') })
 
       async function toggle() {
@@ -12053,7 +12091,6 @@ function Badge(props) {
           switchButton,
         ),
         unsupported ? h('p', { className: 'cxts-hub-console-note' }, t('appearanceSidebarUnsupported')) : null,
-        busy ? h('p', { className: 'cxts-hub-console-note', role: 'status' }, t('appearanceSaving')) : null,
         state.saveError
           ? h(
               'p',
@@ -12117,7 +12154,7 @@ function Badge(props) {
       const store = props.console
       const state = props.consoleState || CONSOLE_FALLBACK_STATE
       const settings = state.settings
-      const busy = state.saving === true || state.loading === true
+      const loadingSettings = state.loading === true
       const features = [
         {
           key: 'showModelDiscount',
@@ -12133,7 +12170,7 @@ function Badge(props) {
         },
       ]
       async function toggle(key, enabled) {
-        if (busy) return
+        if (loadingSettings || (state.pendingKeys && state.pendingKeys[key]) || state.savingKey === key) return
         if (!store || typeof store.saveSetting !== 'function') return
         await store.saveSetting(key, !enabled)
       }
@@ -12147,6 +12184,7 @@ function Badge(props) {
         ),
         ...features.map((feature, index) => {
           const enabled = settings ? settings[feature.key] !== false : true
+          const featureBusy = loadingSettings || Boolean(state.pendingKeys && state.pendingKeys[feature.key]) || state.savingKey === feature.key
           return h(
             'div',
             {
@@ -12174,7 +12212,7 @@ function Badge(props) {
                 className: 'cxts-hub-console-switch',
                 'aria-checked': enabled ? 'true' : 'false',
                 'aria-label': feature.title,
-                disabled: busy,
+                disabled: featureBusy,
                 onClick: () => toggle(feature.key, enabled),
               },
               h(
