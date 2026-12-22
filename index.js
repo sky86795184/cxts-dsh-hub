@@ -130,6 +130,8 @@ const DEFAULT_CATALOG_URL = 'https://www.cxts.top/api/dsh/catalog'
 const DEFAULT_PROVIDER = 'cxts'
 const DEFAULT_INTERVAL_HOURS = 6
 const DEFAULT_FETCH_TIMEOUT_MS = 15_000
+/** 与 llm-pi-ai provider 的 apiKeyEnv 对齐；登录成功后把账号 API Key 存入 DSH 凭据库，模型请求可直接认证。 */
+const PROVIDER_API_KEY_REF = 'CXTS_API_KEY'
 const LOG_PREFIX = 'cxts-hub:'
 const LLM_PI_AI_PACKAGE = '@deepseek-ai/dsh-llm-pi-ai'
 /** Default CxTS plugin API origin (the deployed production backend). */
@@ -152,7 +154,7 @@ export const LOGIN_METHODS = Object.freeze({
   key: '/api/plugin/login/key',
 })
 /** Version reported to the settings page and the detail section. */
-export const PLUGIN_VERSION = '1.1.3'
+export const PLUGIN_VERSION = '1.1.4'
 /** Declared DSH compatibility range (must match package.json engines.dsh). */
 export const ENGINES_DSH = '^0.3.0-rc.2'
 
@@ -522,7 +524,7 @@ function providerModelsEqual(left, right) {
 function defaultCxtsProvider() {
   return {
     displayName: '创想通算',
-    apiKeyEnv: 'CXTS_API_KEY',
+    apiKeyEnv: PROVIDER_API_KEY_REF,
     api: 'openai-completions',
     baseURL: 'https://www.cxts.top/v1',
     compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: true },
@@ -1565,6 +1567,23 @@ async function deleteAccountRecord(ctx) {
   }
 }
 
+/**
+ * 把登录用的 CxTS API Key 写入 DSH 凭据库中 provider 引用的凭据名（如 CXTS_API_KEY）。
+ * 仅保存在 DSH 本机凭据库，不写 profile 配置/日志；失败不阻断登录。
+ */
+async function storeProviderAPIKey(ctx, apiKey) {
+  const value = typeof apiKey === 'string' ? apiKey.trim() : ''
+  if (!value) return false
+  const credentials = credentialsOf(ctx)
+  if (!credentials || typeof credentials.set !== 'function') return false
+  try {
+    await credentials.set(PROVIDER_API_KEY_REF, value)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Backend HTTP client                                                 */
 /* ------------------------------------------------------------------ */
@@ -1952,6 +1971,12 @@ async function loginWith(ctx, account, runtime, body) {
   if (!stored.ok) {
     ctx.logger?.error?.(`${LOG_PREFIX} failed to save the signed-in token record: ${stored.error}`)
     return { ok: false, error: { code: stored.error, message: '无法把登录令牌写入 DSH 凭据存储' } }
+  }
+  // 登录用的账号 API Key 同步写入 DSH 凭据库，供 llm-pi-ai 的 cxts provider（apiKeyEnv=CXTS_API_KEY）直接认证；
+  // 不写入 profile 配置或日志，避免用户在设置页重复粘贴。
+  const providerKeySaved = await storeProviderAPIKey(ctx, input.apiKey)
+  if (!providerKeySaved) {
+    ctx.logger?.warn?.(`${LOG_PREFIX} signed in, but the provider API key credential could not be stored`)
   }
 
   // Log only the stable outcome; the submitted account name and API key are

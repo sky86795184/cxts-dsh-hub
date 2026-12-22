@@ -1,22 +1,22 @@
 ![CxTS Hub](preview.svg)
 
-## What it does
+# CxTS Hub
 
-- **Model sync**: Keeps CxTS chat models in sync with DeepSeek Harness. Names, context limits, and pricing follow the CxTS catalog; the default order matches the platform model-pricing list (`display_order` ascending, supporting negatives/default 10, ties by model ID, so `deepseek-v4-1-flash-1214` precedes `deepseek-flash`), and the same order feeds the Models page, Studio selectors, and the DSH-synced provider model list.
-- **Account and balances**: Sign in with your account name and API key. The composer shows your account, top-up balance, and gift balance (when above zero); click it for today’s usage and balance details.
-- **Image generation**: Text-to-image and image-to-image: first pick the API Key to bill (enabled keys only; required; defaults to the first enabled key; remembers the last selection across tabs and reloads; a stale cached key stays unselected and never falls back silently; use “Add one →” if no key is available), then fill the same fields as the platform creation center (model, reference images, prompt, negative prompt, ratio, output format, random seed). Ratios, reference limits, and output formats follow the model capability; results keep their original aspect ratio and can be opened in a large preview; billing uses the selected API Key, with the same activity price and actual charge as the web page.
-- **Video generation**: Text-to-video and image-to-video, also starting with the required API Key selector (shared with the Image tab and the same rule), with the same fields as the platform creation center (generation mode, model, reference images, prompt, duration, resolution, aspect ratio, random seed); the reference-image limit follows the selected model. Track progress while generating, then open or download the result; billing uses the selected API Key.
-- **Usage and history**: View token usage and spend for today and the last 7 / 30 / 90 days, filter by any API Key through a searchable picker, switch the spend chart between call type and API Key dimensions, and review the last 24 hours of generation history. Asset-card help popovers stay inside the frame and are interactive: moving into them keeps them open (top-up closes 3s after leaving, gift closes 1.2s), and “view docs” opens the platform documentation link; the time-range popup is left-aligned to its input; export matches the web page and downloads `usage_data_<start>_<end>.zip` containing `cost-*.csv` and `amount-*.csv` (filtered by the selected API Key, with cash/gift split, type quantities and unit prices, seconds, masked keys and model display names). Model cards follow the platform units: per-second video shows seconds, per-image models show images, and seedance video models show output tokens only. Empty data states simply show “No data”.
-- **Controls and charts**: Every dropdown uses a themed React listbox (never the native browser popup); chart tooltips use the platform usage-page typography, API request charts use smooth curves, and peak/off-peak models show separate peak and off-peak prices on the Models tab.
-- **Overview and usage**: The overview shows today’s usage, usage assets (top-up balance / total spend, plus gift balance when above zero), three feature switches, and a 7-day spend bar chart with hover details. The Usage page follows the platform usage layout with asset cards, period totals, a stacked daily spend chart by model, and per-model request / token trend cards.
-- **Composer enhancements**: Show platform discounts beside models, and show the account/balance popover only while a CxTS model is selected.
+Connect DeepSeek Harness to CxTS platform capabilities:
 
-## How to use
+- **Model sync**: sync platform chat models into DSH with names, capabilities and pricing from the platform catalog.
+- **Account**: sign in to view account information, balance and spending.
+- **Usage**: view token usage, spending statistics and details.
+- **Image generation**: choose a model, fill in parameters and submit image generation tasks.
+- **Video generation**: choose a model, fill in parameters and submit video generation tasks, then review results in history.
+- **Appearance**: adjust sidebar entry and composer enhancements, with light/dark theme support.
 
-1. Open **CxTS Hub** in the left sidebar.
-2. On first use, go to **Account** and sign in with your account name (username or e-mail) and API key. Sign-in data stays on this device.
-3. In **Image** or **Video**, first choose the **API Key** at the top of the parameter sidebar (required; Image and Video share the last selection; when no usable key exists, click “Add one →” to create one on the website and the newest key is selected automatically after returning), then pick a model, set its parameters, and click Start generating. Unsubmitted drafts are saved automatically and cleared after a successful submit; there is no estimate-cost button or manual clear-draft action. Time-of-day models show their peak / off-peak prices in the model details.
-4. Use **Models** to inspect capabilities, pricing, and availability. Drag the handle on the left of a model to reorder (or press ↑ / ↓ when focused).
-5. Use **Models** for catalog sync, capabilities, pricing, and order; use **Appearance** for the sidebar entry, model discounts, and the composer account display.
+## Install and start
 
-> Amounts are shown as provided by the CxTS platform. Image and video generation is billed by model, usage, and the selected API Key (the key is required and the selected token is the billing subject).
+1. Install `@cxts/dsh-hub` from the DSH plugin marketplace, public npm, or GitHub Releases.
+2. Open **CxTS Hub** from the left sidebar.
+3. Sign in on the Account tab and sync models on the Models tab.
+
+## Notes
+
+Generation tasks and usage data are provided by the CxTS platform. Pricing and billing follow the platform pages. Use of this plugin is subject to the platform terms of service and applicable laws.
