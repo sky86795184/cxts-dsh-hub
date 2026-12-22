@@ -1,6 +1,6 @@
 {
   "name": "@cxts/dsh-hub",
-  "version": "1.1.5",
+  "version": "1.1.7",
   "type": "module",
   "description": "CxTS Hub for DeepSeek Harness: keeps CxTS models in sync, signs in with your account name and API key, shows account, balances and usage, and generates images and videos.",
   "publishConfig": {

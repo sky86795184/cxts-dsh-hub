@@ -22,7 +22,7 @@ DeepSeek Harness（DSH）插件：在 DSH 中接入创想通算的模型、用�
 - 公共 npm：`https://www.npmjs.com/package/@cxts/dsh-hub`
 - GitHub Releases：`https://github.com/sky86795184/cxts-dsh-hub/releases`
 - 包名：`@cxts/dsh-hub`
-- 安装：`dsh plugin add @cxts/dsh-hub@1.1.5`
+- 安装：`dsh plugin add @cxts/dsh-hub@1.1.7`
 
 ## 兼容性
 
@@ -30,6 +30,8 @@ DeepSeek Harness（DSH）插件：在 DSH 中接入创想通算的模型、用�
 
 ## 版本记录
 
+- **1.1.7**：加载动画改为圆形图标旋转，精简加载样式。
+- **1.1.6**：输入栏账号与余额按前台每 60 秒自动刷新，后台休眠。
 - **1.1.5**：改进外观设置保存状态与开关操作范围，加载效果改为旋转动画，模型类型显示“文本”，输入栏余额按用量卡片规则显示。
 - **1.1.4**：改进账号登录与模型同步流程，登录后可直接使用模型。
 - **1.1.3**：优化模型目录同步，支持自动补全提供商配置。

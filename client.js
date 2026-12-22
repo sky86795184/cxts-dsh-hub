@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'cxts-hub'
     const PACKAGE_NAME = '@cxts/dsh-hub'
-const PLUGIN_VERSION = '1.1.5'
+const PLUGIN_VERSION = '1.1.7'
     const ENGINES_DSH = '^0.3.0-rc.2'
     const VERIFIED_DSH = '0.3.0-rc.2'
     const HUB_SYMBOL_VIEWBOX = '50 50 600 300'
@@ -1830,7 +1830,8 @@ const PLUGIN_VERSION = '1.1.5'
       '.cxts-hub-billing-link{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:2px;cursor:pointer}',
       '.cxts-hub-billing-link--plain{font-weight:500;text-decoration:none;cursor:default}',
       '.cxts-hub-generating{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:240px;padding:24px 12px;text-align:center;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:12px;background:var(--dsw-alias-bg-layer-2,#ffffff)}',
-      '.cxts-hub-spinner{width:32px;height:32px;border-radius:999px;border:3px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-top-color:var(--dsw-alias-brand-primary,#2563eb);animation:cxts-hub-spin .8s linear infinite}',
+      '.cxts-hub-spinner{display:inline-block;flex:none;width:32px;height:32px;color:var(--dsw-alias-label-secondary,#6b7280);animation:cxts-hub-spin .8s linear infinite;vertical-align:middle;line-height:0}',
+      '.cxts-hub-spinner svg{display:block;width:100%;height:100%}',
       '@keyframes cxts-hub-spin{to{transform:rotate(360deg)}}',
       '.cxts-hub-generating-label{margin:0;font-size:14px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary,#0f1115)}',
       '.cxts-hub-progress{width:min(280px,85%);height:6px;border-radius:999px;background:var(--dsw-alias-bg-module-platform,#f1f2f4);overflow:hidden}',
@@ -1900,8 +1901,6 @@ const PLUGIN_VERSION = '1.1.5'
       '.cxts-hub-console-empty--plain{border:0;background:transparent;padding:16px 8px;min-height:120px;gap:0}',
       '.cxts-hub-console-empty-mark{width:40px;height:40px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:var(--dsw-alias-bg-layer-1,#ffffff);border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));color:var(--dsw-alias-label-secondary,#4b5563);font-size:18px;line-height:1;flex:none}',
       '.cxts-hub-console-empty-title{margin:0;font-size:14px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary,#0f1115)}',
-      '.cxts-hub-spinner{display:inline-block;box-sizing:border-box;border-radius:50%;border:2px solid var(--dsw-alias-border-l2,rgba(0,0,0,.14));border-top-color:var(--dsw-alias-brand-primary,#2563eb);animation:cxts-hub-spin .8s linear infinite;flex:none;vertical-align:middle}',
-      '@keyframes cxts-hub-spin{to{transform:rotate(360deg)}}',
       '.cxts-hub-loading-inline{display:inline-flex;align-items:center;gap:8px;min-width:0}',
       '.cxts-hub-console-model-group{display:flex;flex-direction:column;gap:10px;min-width:0}',
       '.cxts-hub-console-model-group-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}',
@@ -5396,7 +5395,7 @@ function studioStatusTone(status) {
       return h(
         'div',
         { className: 'cxts-hub-generating', 'data-generating-image': 'true' },
-        h('span', { className: 'cxts-hub-spinner', 'aria-hidden': 'true' }),
+            spinnerIcon(32),
         h('p', { className: 'cxts-hub-generating-label', role: 'status', 'aria-live': 'polite' }, t('studioGeneratingImage')),
         h(
           'div',
@@ -6360,7 +6359,7 @@ function studioStatusTone(status) {
               ? h(
                   'div',
                   { className: 'cxts-hub-history-empty cxts-hub-loading-inline' },
-                  h('span', { className: 'cxts-hub-spinner', style: { width: 14, height: 14 }, 'aria-hidden': 'true' }),
+                  spinnerIcon(14),
                   t('studioHistoryLoading'),
                 )
               : null,
@@ -6480,7 +6479,7 @@ function studioStatusTone(status) {
             ? h(
                 'p',
                 { className: 'cxts-hub-hint cxts-hub-loading-inline' },
-                h('span', { className: 'cxts-hub-spinner', style: { width: 14, height: 14 }, 'aria-hidden': 'true' }),
+                spinnerIcon(14),
                 t('studioHintLoading'),
               )
             : h('p', { className: 'cxts-hub-hint' }, t('studioNoModels')),
@@ -8137,7 +8136,8 @@ function Badge(props) {
         }
         let alive = true
         let timer
-        async function load() {
+        let inFlight = false
+        async function loadNow() {
           const statusResult = await hostCommand('status', {})
           if (!alive) return
           if (!statusResult.ok) {
@@ -8165,6 +8165,18 @@ function Badge(props) {
             overviewError: !overviewResult.ok,
             pricing: pricingResult && pricingResult.ok ? asRecord(pricingResult.data) : null,
           })
+        }
+        // 对齐 OpenCode Go 额度胶囊：仅在前台可见时读取；后台隐藏暂停，恢复可见/聚焦/账号变化/手动刷新立即读取；
+        // 同一时间最多一个请求，避免慢请求叠加或旧响应覆盖。
+        async function load() {
+          if (inFlight) return
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+          inFlight = true
+          try {
+            await loadNow()
+          } finally {
+            inFlight = false
+          }
         }
         void load()
         const onRefresh = () => {
@@ -9498,20 +9510,38 @@ function Badge(props) {
       )
     }
 
+    /** 圆形旋转加载图标：使用标准 24x24 圆弧 SVG 图标配合旋转动画，不依赖布局或椭圆边框。 */
+    function spinnerIcon(size, options) {
+      const opts = options || {}
+      return h(
+        'span',
+        {
+          className: 'cxts-hub-spinner',
+          role: opts.role,
+          'aria-label': opts.label,
+          'aria-hidden': opts.label ? undefined : 'true',
+          style: { width: size || 16, height: size || 16 },
+        },
+        h(
+          'svg',
+          { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+          h('path', { d: 'M21 12a9 9 0 1 1-6.219-8.56' }),
+        ),
+      )
+    }
+
     function ConsoleEmptyState(props) {
       const plain = props.plain === true
       return h(
         'div',
         { className: 'cxts-hub-console-empty' + (plain ? ' cxts-hub-console-empty--plain' : '') },
         plain
-          ? null
-          : h(
-              'span',
-              { className: 'cxts-hub-console-empty-mark', 'aria-hidden': 'true' },
-              props.loading === true
-                ? h('span', { className: 'cxts-hub-spinner', style: { width: 20, height: 20 }, role: 'status', 'aria-label': props.title || 'loading' })
-                : props.mark || '\u2014',
-            ),
+          ? props.loading === true
+            ? spinnerIcon(20, { role: 'status', label: props.title || 'loading' })
+            : null
+          : props.loading === true
+            ? spinnerIcon(20, { role: 'status', label: props.title || 'loading' })
+            : h('span', { className: 'cxts-hub-console-empty-mark', 'aria-hidden': 'true' }, props.mark || '\u2014'),
         props.title ? h('p', { className: 'cxts-hub-console-empty-title' }, props.title) : null,
         props.hint ? h('p', { className: 'cxts-hub-hint' }, props.hint) : null,
         props.children || null,
@@ -10289,7 +10319,7 @@ function Badge(props) {
           ? h(
               'p',
               { className: 'cxts-hub-hint cxts-hub-loading-inline', role: 'status' },
-              h('span', { className: 'cxts-hub-spinner', style: { width: 14, height: 14 }, 'aria-hidden': 'true' }),
+              spinnerIcon(14),
               t('overviewLoading'),
             )
           : null,

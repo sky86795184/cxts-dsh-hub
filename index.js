@@ -154,7 +154,7 @@ export const LOGIN_METHODS = Object.freeze({
   key: '/api/plugin/login/key',
 })
 /** Version reported to the settings page and the detail section. */
-export const PLUGIN_VERSION = '1.1.5'
+export const PLUGIN_VERSION = '1.1.7'
 /** Declared DSH compatibility range (must match package.json engines.dsh). */
 export const ENGINES_DSH = '^0.3.0-rc.2'
 
