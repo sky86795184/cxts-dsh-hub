@@ -41,20 +41,21 @@ node --check client.js
 
 - 插件包含独立 Host（`index.js`）、Web Client（`client.js`）与 `cordis.patch.yml` bundle 声明；运行时不依赖任何构建步骤。
 - 需要 DeepSeek Harness `^0.3.0-rc.2`；系统提示词与界面文案见 `locale/*.json` 与 `docs/DETAIL*.md`。
-- 安装方式：从 DSH 插件市场（索引见下节）点击安装，或执行 `dsh plugin add @cxts/dsh-hub@1.1.2`；GitHub Release 同时提供预构建 `.tgz`（`dsh-hub-1.1.2.tgz`）。
+- 安装方式：从 DSH 插件市场（索引见下节）点击安装，或执行 `dsh plugin add @cxts/dsh-hub@1.1.3`；GitHub Release 同时提供预构建 `.tgz`（`dsh-hub-1.1.3.tgz`）。
 
 ## 插件市场
 
-正式版 **1.1.2** 已发布到创想通算插件市场（DSH 插件市场索引格式 1）：
+正式版 **1.1.3** 已发布到创想通算插件市场（DSH 插件市场索引格式 1）：
 
 - 索引源：`https://www.cxts.top/api/plugin-market/index.json`
 - 私有 npm registry：`https://www.cxts.top/api/plugin-market/npm/`
-- 包名：`@cxts/dsh-hub`，版本：`1.1.2`
+- 包名：`@cxts/dsh-hub`，版本：`1.1.3`
 
 在 DSH 的插件市场添加上述索引源即可看到「创想通算工作台」；在对应 profile 的 `.npmrc` 配置 `@cxts:registry=https://www.cxts.top/api/plugin-market/npm/` 后，可从市场安装或手动更新。市场只展示版本与兼容信息，不会自动迁移已有安装或数据。
 
 ## 版本
 
+- **1.1.3**：模型目录同步改用语义比较，已一致的模型列表不再重复写配置；从未添加 `cxts` 提供商时自动写入完整 provider 默认配置；同步异常透出具体原因。
 - **1.1.2**：充值余额/赠送余额帮助提示升级为可交互浮层（对齐网页 MUI Tooltip）：悬停打开，离开问号后延迟关闭（充值余额 3000ms、赠送余额 1200ms），鼠标移入提示内不会消失、点击提示内「查看文档」跳转平台 `/docs/45`（新窗口、noopener noreferrer）；提示层从问号图标左侧展开并限制视口宽度，不被滚动外框裁切；概览与用量页使用同一交互；键盘 focus 可打开、blur 延迟关闭。
 - **1.1.1**：修复并补齐三处与网页版的对齐：① 用量导出改为与 `/panel/usage` 相同的 ZIP 双 CSV（`cost-*` 按日期×模型含现金实付/赠送余额/消费合计动态列；`amount-*` 按日期×模型×API Key×类型含请求次数/输入命中缓存/输入未命中缓存/输出/秒数、单价、数量、掩码 Key 与模型展示名；按当前 API Key 筛选；金额 16 位小数、UTF-8 BOM、CRLF、RFC-4180 转义与网页 `buildOfficialUsageCsvFiles` 逐字节一致），后端 `/api/plugin/usage` 明细补充 cash/gift 与实际结算单价；② 用量资产卡帮助提示（充值余额/赠送余额）改为从问号图标左侧展开并限制宽度，不再被最外层滚动框裁切；时间维度下拉改为胶囊本体即选择按钮、弹层左对齐输入左边缘；③ 模型默认排序对齐 `/panel/pricing`：`/api/dsh/catalog`、`/api/plugin/models`（聊天/视频/图片）及 DSH 同步提供商模型列表统一按 `item_pricing.display.order` 升序（支持负数，缺省 10，同号按模型 ID；`deepseek-v4-1-flash-1214` 0 排在 `deepseek-flash` 1 前），`/v1/models` 维持同一排序口径。
 - **1.1.0**：生成工作台（图像生成 / 视频生成）补齐 **API Key** 选择，业务逻辑对齐网页创作中心：参数栏顶部显示 API Key 下拉（仅已启用 Key；名称 + 掩码；默认第一把，跨页/刷新持久化；缓存 Key 失效保持未选不自作主张回落；必选；无 Key 时「去添加 →」并返回自动选中最新 Key）；报价、生成与成片按所选 Key 计费（同一个 PlaygroundBillingKey/RequirePlaygroundAPIKey 链路，活动价、渠道分组、额度与模型限制和网页一致）；Host 新增 `studio-api-keys` 固定命令与后端 `GET /api/plugin/api-keys`（仅返回本人令牌的掩码视图）；历史/任务查询口径保持不变。

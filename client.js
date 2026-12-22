@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'cxts-hub'
     const PACKAGE_NAME = '@cxts/dsh-hub'
-const PLUGIN_VERSION = '1.1.2'
+const PLUGIN_VERSION = '1.1.3'
     const ENGINES_DSH = '^0.3.0-rc.2'
     const VERIFIED_DSH = '0.3.0-rc.2'
     const HUB_SYMBOL_VIEWBOX = '50 50 600 300'

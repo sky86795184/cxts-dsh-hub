@@ -152,7 +152,7 @@ export const LOGIN_METHODS = Object.freeze({
   key: '/api/plugin/login/key',
 })
 /** Version reported to the settings page and the detail section. */
-export const PLUGIN_VERSION = '1.1.2'
+export const PLUGIN_VERSION = '1.1.3'
 /** Declared DSH compatibility range (must match package.json engines.dsh). */
 export const ENGINES_DSH = '^0.3.0-rc.2'
 
@@ -495,6 +495,40 @@ function providerModelsOf(entry, provider) {
   return asRecord(asRecord(config.providers)[provider]).models
 }
 
+/** Compare provider model lists semantically (ignore object key order / undefined defaults). */
+function canonicalize(value) {
+  if (Array.isArray(value)) return value.map(canonicalize)
+  if (value && typeof value === 'object') {
+    return Object.keys(value)
+      .filter(key => value[key] !== undefined)
+      .sort()
+      .reduce((result, key) => {
+        result[key] = canonicalize(value[key])
+        return result
+      }, {})
+  }
+  return value
+}
+
+function providerModelsEqual(left, right) {
+  if (!Array.isArray(left) || !Array.isArray(right)) return false
+  try {
+    return JSON.stringify(canonicalize(left)) === JSON.stringify(canonicalize(right))
+  } catch {
+    return false
+  }
+}
+
+function defaultCxtsProvider() {
+  return {
+    displayName: '创想通算',
+    apiKeyEnv: 'CXTS_API_KEY',
+    api: 'openai-completions',
+    baseURL: 'https://www.cxts.top/v1',
+    compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: true },
+  }
+}
+
 async function fetchCatalog(url, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -560,29 +594,41 @@ async function syncOnce(ctx, catalogConfig, runtime) {
   }
 
   // Skip an identical write so the provider row is not reloaded every tick.
-  if (JSON.stringify(providerModelsOf(entry, catalogConfig.provider)) === JSON.stringify(models)) {
+  if (providerModelsEqual(providerModelsOf(entry, catalogConfig.provider), models)) {
     if (runtime) runtime.lastSyncError = null
     return { changed: false, models: models.length, ...counts }
   }
 
   let changed = false
-  await editor.edit(entry, current => {
-    const config = asRecord(current)
-    const providers = asRecord(config.providers)
-    const existing = asRecord(providers[catalogConfig.provider])
-    if (JSON.stringify(existing.models) === JSON.stringify(models)) return current
-    changed = true
-    return {
-      ...config,
-      providers: {
-        ...providers,
-        [catalogConfig.provider]: {
-          ...existing,
-          models,
+  try {
+    await editor.edit(entry, current => {
+      const config = asRecord(current)
+      const providers = asRecord(config.providers)
+      const existing = asRecord(providers[catalogConfig.provider])
+      if (providerModelsEqual(existing.models, models)) return current
+      changed = true
+      // 从未添加过该提供商时写入完整可用的 provider 配置，避免只写 models 被配置校验拒绝。
+      const providerBase = Object.keys(existing).length > 0 ? existing : defaultCxtsProvider()
+      return {
+        ...config,
+        providers: {
+          ...providers,
+          [catalogConfig.provider]: {
+            ...providerBase,
+            models,
+          },
         },
-      },
+      }
+    })
+  } catch (error) {
+    // 配置可能已被其他热更新/规范化写成目标模型列表：按语义复核，已一致则视为成功。
+    const fresh = findProviderEntry(ctx)
+    if (fresh && providerModelsEqual(providerModelsOf(fresh, catalogConfig.provider), models)) {
+      if (runtime) runtime.lastSyncError = null
+      return { changed: false, models: models.length, ...counts }
     }
-  })
+    throw error
+  }
   if (runtime) runtime.lastSyncError = null
   return { changed, models: models.length, ...counts }
 }
@@ -2352,7 +2398,7 @@ async function runConsoleSyncCatalog(ctx, runtime, config, body) {
     ctx.logger?.warn?.(`${LOG_PREFIX} manual catalog sync failed: ${message}`)
     return {
       ok: false,
-      error: { code: 'catalog_unavailable', message: '目录同步失败，请检查 catalogUrl 与创想通算服务状态' },
+      error: { code: 'sync_internal_error', message: `目录同步失败：${sanitizeSyncError(message)}` },
     }
   }
   return {
