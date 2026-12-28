@@ -483,7 +483,7 @@
     "aboutBuild": "构建",
     "aboutBuildValue": "单文件客户端",
     "aboutCompat": "兼容范围",
-    "aboutCompatValue": "^0.3.0-rc.2（已验证 0.3.0-rc.2）",
+    "aboutCompatValue": ">=0.3.0-rc.2（已验证 0.4.0-rc.1）",
     "aboutRuntimeTitle": "运行时诊断",
     "aboutRuntimeConfigEditor": "服务连接",
     "aboutRuntimeLastSync": "最近目录同步错误",

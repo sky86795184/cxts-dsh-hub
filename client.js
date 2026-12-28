@@ -47,9 +47,9 @@ window.__ModuleLoader__.load({
 
     const NS = 'cxts-hub'
     const PACKAGE_NAME = '@cxts/dsh-hub'
-const PLUGIN_VERSION = '1.1.7'
-    const ENGINES_DSH = '^0.3.0-rc.2'
-    const VERIFIED_DSH = '0.3.0-rc.2'
+const PLUGIN_VERSION = '1.1.8'
+    const ENGINES_DSH = '>=0.3.0-rc.2'
+    const VERIFIED_DSH = '0.4.0-rc.1'
     const HUB_SYMBOL_VIEWBOX = '50 50 600 300'
     const HOST_COMMAND_BASE = './api/cxts-hub/'
     const DEFAULT_CATALOG_URL = 'https://www.cxts.top/api/dsh/catalog'
@@ -536,7 +536,7 @@ const PLUGIN_VERSION = '1.1.7'
       "aboutBuild": "构建",
       "aboutBuildValue": "单文件客户端",
       "aboutCompat": "兼容范围",
-      "aboutCompatValue": "^0.3.0-rc.2（已验证 0.3.0-rc.2）",
+      "aboutCompatValue": ">=0.3.0-rc.2（已验证 0.4.0-rc.1）",
       "aboutRuntimeTitle": "运行时诊断",
       "aboutRuntimeConfigEditor": "服务连接",
       "aboutRuntimeLastSync": "最近目录同步错误",
@@ -1268,7 +1268,7 @@ const PLUGIN_VERSION = '1.1.7'
       "aboutBuild": "Build",
       "aboutBuildValue": "Single-file client",
       "aboutCompat": "Compatibility",
-      "aboutCompatValue": "^0.3.0-rc.2 (verified 0.3.0-rc.2)",
+      "aboutCompatValue": ">=0.3.0-rc.2 (verified 0.4.0-rc.1)",
       "aboutRuntimeTitle": "Runtime diagnostics",
       "aboutRuntimeConfigEditor": "Service connection",
       "aboutRuntimeLastSync": "Last catalog sync error",

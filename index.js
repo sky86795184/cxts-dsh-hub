@@ -154,9 +154,9 @@ export const LOGIN_METHODS = Object.freeze({
   key: '/api/plugin/login/key',
 })
 /** Version reported to the settings page and the detail section. */
-export const PLUGIN_VERSION = '1.1.7'
+export const PLUGIN_VERSION = '1.1.8'
 /** Declared DSH compatibility range (must match package.json engines.dsh). */
-export const ENGINES_DSH = '^0.3.0-rc.2'
+export const ENGINES_DSH = '>=0.3.0-rc.2'
 
 /**
  * Fixed Hub Studio command actions (2026-12-10, [L-137]).
