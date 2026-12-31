@@ -47,9 +47,15 @@ window.__ModuleLoader__.load({
 
     const NS = 'cxts-hub'
     const PACKAGE_NAME = '@cxts/dsh-hub'
-const PLUGIN_VERSION = '1.1.8'
-    const ENGINES_DSH = '>=0.3.0-rc.2'
-    const VERIFIED_DSH = '0.4.0-rc.1'
+const PLUGIN_VERSION = '1.1.9'
+const ENGINES_DSH = '>=0.3.0-rc.2'
+const VERIFIED_DSH = '0.4.0-rc.2'
+    // Automatic sign-in is only initiated on the CXTS team portal. The browser
+    // reads the portal username, while the API key stays in the Host credential
+    // store and is never sent to the browser or read from browser storage.
+    const AUTO_LOGIN_HOST = 'cxts.zdniu.com'
+    const PORTAL_IDENTITY_URL = '/admin-api/api/v1/auth/me'
+    const AUTO_LOGIN_POLL_MS = 15000
     const HUB_SYMBOL_VIEWBOX = '50 50 600 300'
     const HOST_COMMAND_BASE = './api/cxts-hub/'
     const DEFAULT_CATALOG_URL = 'https://www.cxts.top/api/dsh/catalog'
@@ -111,6 +117,7 @@ const PLUGIN_VERSION = '1.1.8'
       "noticeProfileUnavailable": "暂时无法读取用户信息。",
       "noticeRefreshFailed": "刷新登录状态失败，请稍后重试。",
       "noticeLogoutWarning": "已退出登录，远端撤销未确认。",
+      "noticeAutoLoginFallback": "自动登录未成功，已切换为手动登录。请检查本机 CXTS_API_KEY 或手动输入账号信息。",
       "noticeAccountDisabled": "账号功能已关闭。",
       "noticeCredentialsUnavailable": "本机登录信息不可用。",
       "noticeApiBaseInvalid": "服务地址配置有误。",
@@ -536,7 +543,7 @@ const PLUGIN_VERSION = '1.1.8'
       "aboutBuild": "构建",
       "aboutBuildValue": "单文件客户端",
       "aboutCompat": "兼容范围",
-      "aboutCompatValue": ">=0.3.0-rc.2（已验证 0.4.0-rc.1）",
+  "aboutCompatValue": ">=0.3.0-rc.2（已验证 0.4.0-rc.2）",
       "aboutRuntimeTitle": "运行时诊断",
       "aboutRuntimeConfigEditor": "服务连接",
       "aboutRuntimeLastSync": "最近目录同步错误",
@@ -843,6 +850,7 @@ const PLUGIN_VERSION = '1.1.8'
       "noticeProfileUnavailable": "User information is unavailable right now.",
       "noticeRefreshFailed": "Could not refresh sign-in status. Try again later.",
       "noticeLogoutWarning": "Signed out; remote revocation is unconfirmed.",
+      "noticeAutoLoginFallback": "Automatic sign-in did not complete; use manual sign-in. Check the local CXTS_API_KEY or enter your account details.",
       "noticeAccountDisabled": "Account features are turned off.",
       "noticeCredentialsUnavailable": "Local sign-in data is unavailable.",
       "noticeApiBaseInvalid": "The service address is misconfigured.",
@@ -1268,7 +1276,7 @@ const PLUGIN_VERSION = '1.1.8'
       "aboutBuild": "Build",
       "aboutBuildValue": "Single-file client",
       "aboutCompat": "Compatibility",
-      "aboutCompatValue": ">=0.3.0-rc.2 (verified 0.4.0-rc.1)",
+  "aboutCompatValue": ">=0.3.0-rc.2 (verified 0.4.0-rc.2)",
       "aboutRuntimeTitle": "Runtime diagnostics",
       "aboutRuntimeConfigEditor": "Service connection",
       "aboutRuntimeLastSync": "Last catalog sync error",
@@ -3354,12 +3362,45 @@ function studioStatusTone(status) {
       }
     }
 
+    /** Auto sign-in only runs on the CXTS team portal origin. */
+    function isCxtsPortalHost() {
+      try {
+        return Boolean(win && win.location && win.location.hostname === AUTO_LOGIN_HOST)
+      } catch {
+        return false
+      }
+    }
+
+    /**
+     * Read the signed-in portal account name from the same-origin control plane.
+     * Only the username is read; no key, token or cookie is accessed by script.
+     */
+    function readPortalUsername() {
+      const fetcher = win && typeof win.fetch === 'function' ? win.fetch.bind(win) : undefined
+      if (!fetcher) return Promise.resolve('')
+      return fetcher(PORTAL_IDENTITY_URL, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+        .then(response => (response && response.ok ? response.json() : null))
+        .then(identity => {
+          const record = identity && typeof identity === 'object' ? identity : {}
+          return asString(record.username)
+        })
+        .catch(() => '')
+    }
+
     function useAccountController() {
-      const [model, setModel] = useState({ status: null, loading: true, busy: null, error: null, warning: null })
+      const [model, setModel] = useState({ status: null, loading: true, busy: null, error: null, warning: null, autoLogin: null })
       const aliveRef = useRef(true)
+      const modelRef = useRef(model)
+      const autoLoginInFlightRef = useRef(false)
+      modelRef.current = model
 
       function applyStatus(status, extras) {
-        setModel(current => ({ ...current, status, loading: false, busy: null, error: null, ...(extras || {}) }))
+        setModel(current => ({ ...current, status, loading: false, busy: null, error: null, autoLogin: null, ...(extras || {}) }))
       }
 
       function applyFailure(failure) {
@@ -3371,6 +3412,50 @@ function studioStatusTone(status) {
         if (!aliveRef.current) return
         if (result.ok) applyStatus(result.data)
         else applyFailure(result)
+      }
+
+      async function runAutoLogin() {
+        if (!isCxtsPortalHost() || autoLoginInFlightRef.current) return null
+        const snapshot = modelRef.current
+        if (snapshot.busy === 'login' || snapshot.busy === 'logout' || snapshot.error) return null
+        autoLoginInFlightRef.current = true
+        try {
+          const username = await readPortalUsername()
+          if (!aliveRef.current || !username) return null
+          const result = await hostCommand('auto-login', { identifier: username })
+          if (!aliveRef.current) return null
+          if (result.ok) {
+            const autoLogin =
+              result.data && result.data.autoLogin && typeof result.data.autoLogin === 'object'
+                ? result.data.autoLogin
+                : null
+            const previousFailure = modelRef.current.autoLogin
+            const keepFailureNotice =
+              previousFailure &&
+              previousFailure.attempted === true &&
+              previousFailure.ok === false &&
+              result.data &&
+              result.data.phase !== 'signedIn' &&
+              autoLogin &&
+              autoLogin.attempted === false &&
+              autoLogin.code === 'suppressed'
+            setModel(current => ({
+              ...current,
+              status: result.data,
+              loading: false,
+              busy: null,
+              error: null,
+              autoLogin: keepFailureNotice ? previousFailure : autoLogin,
+            }))
+            if (result.data && result.data.phase === 'signedIn') announceAccountChanged()
+            return autoLogin
+          }
+          const autoLogin = { attempted: true, ok: false, code: result.code || 'auto_login_failed' }
+          setModel(current => ({ ...current, autoLogin }))
+          return autoLogin
+        } finally {
+          autoLoginInFlightRef.current = false
+        }
       }
 
       async function runLogin(action, payload) {
@@ -3435,6 +3520,40 @@ function studioStatusTone(status) {
         }
       }, [])
 
+      useEffect(() => {
+        if (!isCxtsPortalHost()) return undefined
+        const phase = model.status ? model.status.phase : null
+        if (!model.status || model.loading || (phase !== 'signedOut' && phase !== 'expired')) return undefined
+        let cancelled = false
+        let timer
+        const schedule = () => {
+          if (cancelled || !win || typeof win.setTimeout !== 'function') return
+          timer = win.setTimeout(() => {
+            if (cancelled) return
+            void runAutoLogin().finally(schedule)
+          }, AUTO_LOGIN_POLL_MS)
+        }
+        void runAutoLogin().finally(schedule)
+        const onFocus = () => {
+          if (!cancelled) void runAutoLogin()
+        }
+        const onVisibility = () => {
+          if (!cancelled && typeof document !== 'undefined' && document.visibilityState === 'visible') void runAutoLogin()
+        }
+        if (win && typeof win.addEventListener === 'function') win.addEventListener('focus', onFocus)
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', onVisibility)
+        }
+        return () => {
+          cancelled = true
+          if (timer !== undefined && win && typeof win.clearTimeout === 'function') win.clearTimeout(timer)
+          if (win && typeof win.removeEventListener === 'function') win.removeEventListener('focus', onFocus)
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('visibilitychange', onVisibility)
+          }
+        }
+      }, [model.status ? model.status.phase : null, model.loading])
+
       return {
         model,
         reload: runStatus,
@@ -3442,6 +3561,7 @@ function studioStatusTone(status) {
         logout,
         refreshProfile,
         retryRefresh,
+        runAutoLogin,
       }
     }
 
@@ -6771,6 +6891,9 @@ function Badge(props) {
         }
         if (formError) {
           notices.push(h('p', { className: 'cxts-hub-notice cxts-hub-notice--error', role: 'alert' }, describeFailure(t, formError)))
+        }
+        if (model.autoLogin && model.autoLogin.attempted === true && model.autoLogin.ok === false) {
+          notices.push(h('p', { className: 'cxts-hub-notice cxts-hub-notice--error', role: 'status' }, t('noticeAutoLoginFallback')))
         }
 
         const loginDisabled = busy === 'login' || (status && status.accountEnabled === false)

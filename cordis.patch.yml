@@ -26,6 +26,10 @@
 # apiBase points at the CxTS plugin API used by the Account module:
 # `POST /api/plugin/login/key` (sole sign-in method: account name + API key),
 # `/api/plugin/token/refresh`, `/api/plugin/token/revoke`, `/api/plugin/me`.
+# On cxts.zdniu.com the Client may call `auto-login` with only the portal
+# account name; the Host reads CXTS_API_KEY from the DSH credential store and
+# calls `login/key` itself. An explicit logout or terminal key error suppresses
+# retries until the key/apiBase changes or a manual sign-in succeeds.
 # The backend still exposes older sign-in endpoints, but this bundle does not
 # use them and the settings page renders no such UI.
 #
