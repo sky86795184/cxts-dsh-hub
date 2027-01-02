@@ -8,7 +8,7 @@ DeepSeek Harness（DSH）插件：在 DSH 中接入创想通算的模型、用�
 - **账号与用量**：登录后查看账号、余额、消费与 Token 用量。
 - **图片/视频生成**：支持文生图、图生图、文生视频和图生视频；生成时按模型填写参考图、首帧、像素档、4k 分辨率或 `data:image` 参考素材，通过 `video-tasks` 等任务接口查看进度与结果，未提交内容会作为本地草稿保存，并可在历史记录中查看最近任务。
 - **外观**：切换侧栏入口与输入框增强，跟随亮色/暗色主题。
-- **自动登录**：在 `cxts.zdniu.com` 团队工作台且 Hub 未登录时，如果本机已有 `CXTS_API_KEY`，会自动匹配当前门户账号并登录；新填或更新 Key 后也会重试。Key 只在 Host 侧读取，不进入浏览器存储或日志。主动退出登录或 Key 无效后会回退手动登录并抑制自动重试，直到更新 Key 或手动登录。
+- **自动登录**：在 `cxts.zdniu.com` 团队工作台且 Hub 未登录时，如果本机已有 `CXTS_API_KEY`，Host 会用该 Key 向后端解析 Key 所属的 CxTS 账号并登录（不再把门户用户名当 CxTS 账号名）。Key 只在 Host 侧读取，不进入浏览器存储或日志。旧版 `invalid_credentials` 抑制会在升级后自动失效；主动退出或真正的 Key 错误会抑制自动重试，可更新/重存 Key、手动登录或点击“重试自动登录”恢复。自动登录失败会显示提示并保留手动入口。
 
 ## 使用
 
@@ -23,7 +23,7 @@ DeepSeek Harness（DSH）插件：在 DSH 中接入创想通算的模型、用�
 - 公共 npm：`https://www.npmjs.com/package/@cxts/dsh-hub`
 - GitHub Releases：`https://github.com/sky86795184/cxts-dsh-hub/releases`
 - 包名：`@cxts/dsh-hub`
-- 安装：`dsh plugin add @cxts/dsh-hub@1.1.9`
+- 安装：`dsh plugin add @cxts/dsh-hub@1.1.10`
 
 ## 兼容性
 
@@ -31,6 +31,7 @@ DeepSeek Harness（DSH）插件：在 DSH 中接入创想通算的模型、用�
 
 ## 版本记录
 
+- **1.1.10**：自动登录改为后端按 CXTS Key 归属解析账号（新增 `POST /api/plugin/login/auto`，不再依赖门户用户名）；旧 `invalid_credentials` 抑制自动失效、支持重存同一 Key/重试自动登录恢复；主动退出仍抑制；新增脱敏自动登录诊断与真实“最近刷新/页面打开时间”；前端轮询指数退避至多 120s。
 - **1.1.9**：新增 `cxts.zdniu.com` CXTS Key 自动登录（Host 侧读取 `CXTS_API_KEY`，退出/无效 Key 抑制自动重试，更新 Key 或手动登录后恢复）；更新验证版本至 `0.4.0-rc.2`。
 - **1.1.8**：DSH 兼容范围改为 `>=0.3.0-rc.2`（不再限制在 0.3.x），已验证 `0.4.0-rc.1`。
 - **1.1.7**：加载动画改为圆形图标旋转，精简加载样式。

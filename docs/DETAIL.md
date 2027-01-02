@@ -5,7 +5,7 @@
 Connect DeepSeek Harness to CxTS platform capabilities:
 
 - **Model sync**: sync platform chat models into DSH with names, capabilities and pricing from the platform catalog.
-- **Account**: on `cxts.zdniu.com`, the plugin can sign in automatically when a local `CXTS_API_KEY` exists; otherwise use manual account-name + API-key sign-in. View account information, balance and spending after signing in.
+- **Account**: on `cxts.zdniu.com`, the plugin signs in by resolving the account that owns a local `CXTS_API_KEY`; otherwise use manual account-name + API-key sign-in. Failed automatic attempts stay retryable and keep the manual path. View account information, balance and spending after signing in.
 - **Usage**: view token usage, spending statistics and details.
 - **Image generation**: choose a model, fill in parameters and submit image generation tasks.
 - **Video generation**: choose a model, fill in parameters and submit video generation tasks, then review results in history.

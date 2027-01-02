@@ -155,25 +155,25 @@ export const HOST_ROUTE_PREFIX = '/api/cxts-hub/'
 export const LOGIN_METHODS = Object.freeze({
   key: '/api/plugin/login/key',
 })
+/** Host-only key-owner sign-in used by automatic login (no portal username). */
+export const AUTO_LOGIN_METHOD = '/api/plugin/login/auto'
+/** Version of the automatic-login strategy embedded in suppression records. */
+export const AUTO_LOGIN_STRATEGY_VERSION = 2
 /**
  * Auto-login failures that must not be retried until the Host-held provider key
  * (or apiBase) changes or the user signs in manually. Transient network/server
  * failures are intentionally absent so the page can retry later.
  */
 const AUTO_LOGIN_SUPPRESS_CODES = new Set([
-  'invalid_credentials',
   'invalid_api_key',
   'api_key_expired',
   'api_key_disabled',
   'account_disabled',
   'account_merged',
   'account_access_denied',
-  'permission_denied',
-  'admin_scope_forbidden',
-  'invalid_scope',
 ])
 /** Version reported to the settings page and the detail section. */
-export const PLUGIN_VERSION = '1.1.9'
+export const PLUGIN_VERSION = '1.1.10'
 /** Declared DSH compatibility range (must match package.json engines.dsh). */
 export const ENGINES_DSH = '>=0.3.0-rc.2'
 
@@ -1608,7 +1608,7 @@ async function storeProviderAPIKey(ctx, apiKey) {
  * The value never enters the row config, a log line, a Host response or the
  * browser. Empty values mean the key is not configured.
  */
-async function resolveProviderAPIKey(ctx) {
+async function resolveProviderAPIKeyInfo(ctx) {
   try {
     const credentials = typeof ctx.get === 'function' ? ctx.get('credentials') : undefined
     if (!credentials || typeof credentials.resolve !== 'function') return undefined
@@ -1620,10 +1620,20 @@ async function resolveProviderAPIKey(ctx) {
           ? resolved.value
           : undefined
     const trimmed = typeof value === 'string' ? value.trim() : ''
-    return trimmed || undefined
+    if (!trimmed) return undefined
+    const rawSource =
+      resolved && typeof resolved === 'object' && typeof resolved.source === 'string' ? resolved.source.trim() : ''
+    const source =
+      rawSource === 'file' ? 'file' : rawSource === 'env' || rawSource.endsWith('-env') ? 'env' : rawSource.slice(0, 24) || 'unknown'
+    return { key: trimmed, source }
   } catch {
     return undefined
   }
+}
+
+async function resolveProviderAPIKey(ctx) {
+  const info = await resolveProviderAPIKeyInfo(ctx)
+  return info ? info.key : undefined
 }
 
 /**
@@ -1665,6 +1675,8 @@ async function readAutoLoginSuppression(ctx) {
       fingerprint: asString(payload.keyFingerprint) ?? '',
       apiBase: asString(payload.apiBase) ?? '',
       reason: asString(payload.reason) ?? 'suppressed',
+      strategyVersion: asNonNegativeNumber(payload.strategyVersion) ?? 1,
+      identifierSource: asString(payload.identifierSource) ?? '',
     }
   } catch {
     return null
@@ -1672,11 +1684,23 @@ async function readAutoLoginSuppression(ctx) {
 }
 
 /**
+ * Explicit logout suppression survives strategy upgrades and only stops when
+ * the key/apiBase changes or the user explicitly retries/logs in. Failure
+ * suppressions are versioned so a stale 1.1.9 invalid_credentials record can
+ * never block the 1.1.10 key-owner strategy.
+ */
+function suppressionApplies(suppressed, fingerprint, apiBase) {
+  if (!suppressed || suppressed.fingerprint !== fingerprint || suppressed.apiBase !== apiBase) return false
+  if (suppressed.reason === 'logout') return true
+  return suppressed.strategyVersion === AUTO_LOGIN_STRATEGY_VERSION
+}
+
+/**
  * Suppress automatic retries after an explicit logout or a terminal key
  * failure. The record carries only a one-way fingerprint, apiBase and a stable
  * reason code — never the API key, an account name or a token.
  */
-async function writeAutoLoginSuppression(ctx, account, keyFingerprint, reason) {
+async function writeAutoLoginSuppression(ctx, account, keyFingerprint, reason, identifierSource = 'api-key-owner') {
   const credentials = credentialsOf(ctx)
   if (!credentials || typeof credentials.modifyRecord !== 'function') return false
   try {
@@ -1685,9 +1709,11 @@ async function writeAutoLoginSuppression(ctx, account, keyFingerprint, reason) {
       payload: {
         schema: 1,
         suppressed: true,
+        strategyVersion: AUTO_LOGIN_STRATEGY_VERSION,
         keyFingerprint,
         apiBase: account.apiBaseValue,
         reason,
+        identifierSource,
         updatedAt: nowSeconds(),
       },
     }))
@@ -1706,6 +1732,83 @@ async function clearAutoLoginSuppression(ctx) {
     return true
   } catch {
     return false
+  }
+}
+
+function emptyAutoLoginRuntimeState() {
+  return {
+    lastOutcome: '',
+    lastCode: '',
+    lastAttemptAt: null,
+    lastSuppressionWritten: false,
+    keySource: '',
+    keyFingerprintPrefix: '',
+    identifierSource: 'api-key-owner',
+    identifierHashPrefix: '',
+  }
+}
+
+function recordAutoLoginRuntime(runtime, patch) {
+  if (!runtime || typeof runtime !== 'object') return
+  const current = asRecord(runtime.autoLogin)
+  runtime.autoLogin = { ...emptyAutoLoginRuntimeState(), ...current, ...asRecord(patch) }
+}
+
+async function buildAutoLoginDiagnostics(ctx, account, runtime) {
+  const keyInfo = await resolveProviderAPIKeyInfo(ctx)
+  const keyFingerprint = keyInfo ? await providerKeyFingerprint(keyInfo.key) : ''
+  const storedSuppression = await readAutoLoginSuppression(ctx)
+  const activeSuppression = keyInfo ? suppressionApplies(storedSuppression, keyFingerprint, account.apiBaseValue) : false
+  const state = asRecord(runtime && runtime.autoLogin)
+  return {
+    strategyVersion: AUTO_LOGIN_STRATEGY_VERSION,
+    autoLoginStrategyVersion: AUTO_LOGIN_STRATEGY_VERSION,
+    identifierSource: asString(state.identifierSource) ?? 'api-key-owner',
+    keyConfigured: Boolean(keyInfo),
+    keySource: keyInfo ? keyInfo.source : '',
+    keyFingerprintPrefix: keyFingerprint ? keyFingerprint.slice(0, 8) : '',
+    suppressed: Boolean(activeSuppression),
+    suppressionReason: activeSuppression ? storedSuppression.reason : '',
+    suppressionIgnored: Boolean(storedSuppression && !activeSuppression),
+    lastOutcome: asString(state.lastOutcome) ?? '',
+    lastCode: asString(state.lastCode) ?? '',
+    lastAttemptAt: asNonNegativeNumber(state.lastAttemptAt) ?? null,
+    lastSuppressionWritten: state.lastSuppressionWritten === true,
+    identifierHashPrefix: asString(state.identifierHashPrefix) ?? '',
+  }
+}
+
+function autoLoginLogText(fields) {
+  const parts = ['auto_login']
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined || value === null || value === '') continue
+    parts.push(`${key}=${typeof value === 'boolean' ? String(value) : String(value)}`)
+  }
+  return parts.join(' ')
+}
+
+/**
+ * A credential reference update clears failure suppressions (including a
+ * re-save of the same Key). Explicit logout suppression is preserved for the
+ * same Key/apiBase and cleared only when the Key actually changes.
+ */
+async function handleProviderKeyUpdated(ctx, runtime) {
+  const keyInfo = await resolveProviderAPIKeyInfo(ctx)
+  const fingerprint = keyInfo ? await providerKeyFingerprint(keyInfo.key) : ''
+  const suppressed = await readAutoLoginSuppression(ctx)
+  if (!suppressed) return
+  if (suppressed.reason === 'logout' && (!fingerprint || suppressed.fingerprint === fingerprint)) return
+  const cleared = await clearAutoLoginSuppression(ctx)
+  if (cleared) {
+    ctx.logger?.info?.(
+      autoLoginLogText({
+        outcome: 'suppression_cleared',
+        reason: 'credential_updated',
+        previousReason: suppressed.reason,
+        keyFingerprintPrefix: fingerprint ? fingerprint.slice(0, 8) : '',
+        strategyVersion: AUTO_LOGIN_STRATEGY_VERSION,
+      }),
+    )
   }
 }
 
@@ -2011,6 +2114,70 @@ function adaptLoginError(error) {
   return { code, message }
 }
 
+/**
+ * Persist a key-based sign-in result and the provider API key. Shared by the
+ * manual account-name + API-key flow and the Host-only key-owner auto-login.
+ * It never logs the API key or token values.
+ */
+async function completeKeySignIn(ctx, account, options = {}) {
+  const pair = asRecord(options.data)
+  const accessToken = asString(pair.access_token)
+  const refreshToken = asString(pair.refresh_token)
+  if (!accessToken || !refreshToken) {
+    ctx.logger?.warn?.(`${LOG_PREFIX} key sign-in response did not contain a token pair`)
+    return { ok: false, error: { code: 'invalid_response', message: '创想通算登录响应缺少令牌' } }
+  }
+  const issuedAt = nowSeconds()
+  const scopeValue = asString(pair.scope) ?? asString(options.requestedScope) ?? ''
+  let user = null
+  let role = null
+  const profileResult = await fetchPluginProfile(account, accessToken)
+  if (profileResult.ok) {
+    user = profileResult.profile.user
+    role = profileResult.profile.role
+  } else {
+    ctx.logger?.warn?.(`${LOG_PREFIX} profile read failed after key sign-in: ${profileResult.error.code}`)
+  }
+  const payload = {
+    schema: 1,
+    apiBase: account.apiBaseValue,
+    authMethod: 'key',
+    accessToken,
+    refreshToken,
+    tokenType: asString(pair.token_type) ?? 'Bearer',
+    scope: scopeValue,
+    scopes: splitScopes(scopeValue),
+    deviceName: asString(pair.device_name) ?? asString(options.deviceName) ?? '',
+    user,
+    role,
+    expiresAt:
+      asNonNegativeNumber(pair.expires_at) ?? issuedAt + (asNonNegativeNumber(pair.expires_in) ?? DEFAULT_ACCESS_TTL_SECONDS),
+    refreshExpiresAt:
+      asNonNegativeNumber(pair.refresh_expires_at) ??
+      issuedAt + (asNonNegativeNumber(pair.refresh_expires_in) ?? DEFAULT_REFRESH_TTL_SECONDS),
+    signedInAt: issuedAt,
+    updatedAt: issuedAt,
+  }
+  const stored = await writeAccountRecord(ctx, payload)
+  if (!stored.ok) {
+    ctx.logger?.error?.(`${LOG_PREFIX} failed to save the signed-in token record: ${stored.error}`)
+    return { ok: false, error: { code: stored.error, message: '无法把登录令牌写入 DSH 凭据存储' } }
+  }
+  const apiKey = asString(options.apiKey)
+  if (apiKey) {
+    // 登录用的账号 API Key 同步写入 DSH 凭据库，供 llm-pi-ai 的 cxts provider（apiKeyEnv=CXTS_API_KEY）直接认证；
+    // 不写入 profile 配置或日志，避免用户在设置页重复粘贴。
+    const providerKeySaved = await storeProviderAPIKey(ctx, apiKey)
+    if (!providerKeySaved) {
+      ctx.logger?.warn?.(`${LOG_PREFIX} signed in, but the provider API key credential could not be stored`)
+    }
+  }
+  // A successful manual or automatic sign-in clears any previous logout or
+  // invalid-key suppression for the current key.
+  await clearAutoLoginSuppression(ctx)
+  return { ok: true, payload, scopeValue, profileOk: profileResult.ok }
+}
+
 async function performLoginWith(ctx, account, runtime, body) {
   if (!account.enabled) {
     return { ok: false, error: { code: 'account_disabled', message: '账号模块已关闭（account.enabled=false）' } }
@@ -2051,69 +2218,21 @@ async function performLoginWith(ctx, account, runtime, body) {
     return { ok: false, error: failure }
   }
 
-  const pair = asRecord(result.data)
-  const accessToken = asString(pair.access_token)
-  const refreshToken = asString(pair.refresh_token)
-  if (!accessToken || !refreshToken) {
-    ctx.logger?.warn?.(`${LOG_PREFIX} key sign-in response did not contain a token pair`)
-    return { ok: false, error: { code: 'invalid_response', message: '创想通算登录响应缺少令牌' } }
-  }
-
-  const issuedAt = nowSeconds()
-  const scopeValue = asString(pair.scope) ?? scope
-  let user = null
-  let role = null
-
-  const profileResult = await fetchPluginProfile(account, accessToken)
-  if (profileResult.ok) {
-    user = profileResult.profile.user
-    role = profileResult.profile.role
-  } else {
-    ctx.logger?.warn?.(`${LOG_PREFIX} profile read failed after key sign-in: ${profileResult.error.code}`)
-  }
-
-  const payload = {
-    schema: 1,
-    apiBase: account.apiBaseValue,
-    authMethod: 'key',
-    accessToken,
-    refreshToken,
-    tokenType: asString(pair.token_type) ?? 'Bearer',
-    scope: scopeValue,
-    scopes: splitScopes(scopeValue),
-    deviceName: asString(pair.device_name) ?? deviceName,
-    user,
-    role,
-    expiresAt:
-      asNonNegativeNumber(pair.expires_at) ?? issuedAt + (asNonNegativeNumber(pair.expires_in) ?? DEFAULT_ACCESS_TTL_SECONDS),
-    refreshExpiresAt:
-      asNonNegativeNumber(pair.refresh_expires_at) ??
-      issuedAt + (asNonNegativeNumber(pair.refresh_expires_in) ?? DEFAULT_REFRESH_TTL_SECONDS),
-    signedInAt: issuedAt,
-    updatedAt: issuedAt,
-  }
-  const stored = await writeAccountRecord(ctx, payload)
-  if (!stored.ok) {
-    ctx.logger?.error?.(`${LOG_PREFIX} failed to save the signed-in token record: ${stored.error}`)
-    return { ok: false, error: { code: stored.error, message: '无法把登录令牌写入 DSH 凭据存储' } }
-  }
-  // 登录用的账号 API Key 同步写入 DSH 凭据库，供 llm-pi-ai 的 cxts provider（apiKeyEnv=CXTS_API_KEY）直接认证；
-  // 不写入 profile 配置或日志，避免用户在设置页重复粘贴。
-  const providerKeySaved = await storeProviderAPIKey(ctx, input.apiKey)
-  if (!providerKeySaved) {
-    ctx.logger?.warn?.(`${LOG_PREFIX} signed in, but the provider API key credential could not be stored`)
-  }
-  // A successful manual or automatic sign-in clears any previous logout or
-  // invalid-key suppression for the current key.
-  await clearAutoLoginSuppression(ctx)
+  const completed = await completeKeySignIn(ctx, account, {
+    data: result.data,
+    apiKey: input.apiKey,
+    requestedScope: scope,
+    deviceName,
+  })
+  if (!completed.ok) return completed
 
   // Log only the stable outcome; the submitted account name and API key are
   // never written to a log line.
   ctx.logger?.info?.(
-    `${LOG_PREFIX} key sign-in succeeded (role: ${roleKind(role)}, scope: ${scopeValue})`,
+    `${LOG_PREFIX} key sign-in succeeded (role: ${roleKind(completed.payload.role)}, scope: ${completed.scopeValue})`,
   )
   const status = await buildStatus(ctx, account, runtime, {
-    notice: profileResult.ok
+    notice: completed.profileOk
       ? null
       : { code: 'profile_unavailable', message: '已登录，但读取用户信息失败' },
   })
@@ -2140,25 +2259,25 @@ async function loginWith(ctx, account, runtime, body) {
 }
 
 /**
- * The automatic sign-in command body only carries the portal account name.
- * The API key is read from the Host credentials store; it is never accepted
- * from the browser on this command.
+ * The automatic sign-in command body never carries an API key. The 1.1.10
+ * client sends `{}` (or `{retry:true}` from the explicit retry action); the
+ * optional legacy `identifier` is accepted for a 1.1.9 client but ignored
+ * because the backend resolves the account from the Host-held key itself.
  */
 function readAutoLoginInput(body) {
   const source = asRecord(body)
-  if (Object.keys(source).some(key => key !== 'identifier')) {
+  if (Object.keys(source).some(key => key !== 'identifier' && key !== 'retry')) {
     return {
       error: {
         code: 'invalid_request',
-        message: 'auto-login 只接受 identifier；API Key 仅从 Host 凭据库读取',
+        message: 'auto-login 只接受可选的 retry；API Key 仅从 Host 凭据库读取',
       },
     }
   }
-  const identifier = asString(source.identifier)
-  if (!identifier) {
-    return { error: { code: 'missing_identifier', message: '缺少账号名称（用户名或邮箱）' } }
+  if (Object.prototype.hasOwnProperty.call(source, 'retry') && typeof source.retry !== 'boolean') {
+    return { error: { code: 'invalid_request', message: 'auto-login retry 必须是布尔值' } }
   }
-  return { identifier }
+  return { retry: source.retry === true }
 }
 
 async function performAutoLoginWithProviderKey(ctx, account, runtime, body) {
@@ -2167,53 +2286,229 @@ async function performAutoLoginWithProviderKey(ctx, account, runtime, body) {
 
   const current = await buildStatus(ctx, account, runtime)
   if (current.phase === 'signedIn') {
+    recordAutoLoginRuntime(runtime, { lastOutcome: 'skipped', lastCode: 'already_signed_in', lastSuppressionWritten: false })
     return {
       ok: true,
       data: { ...current, autoLogin: { attempted: false, ok: true, code: 'already_signed_in' } },
     }
   }
   if (current.phase === 'disabled' || current.phase === 'unavailable' || current.phase === 'error') {
+    const code = current.notice?.code || current.phase
+    recordAutoLoginRuntime(runtime, {
+      lastOutcome: 'failed',
+      lastCode: code,
+      lastAttemptAt: nowSeconds(),
+      lastSuppressionWritten: false,
+    })
+    ctx.logger?.warn?.(
+      autoLoginLogText({
+        outcome: 'failed',
+        code,
+        apiBase: account.apiBaseValue,
+        strategyVersion: AUTO_LOGIN_STRATEGY_VERSION,
+        suppressionWritten: false,
+      }),
+    )
+    return {
+      ok: true,
+      data: { ...current, autoLogin: { attempted: false, ok: false, code, retryable: false } },
+    }
+  }
+
+  const keyInfo = await resolveProviderAPIKeyInfo(ctx)
+  if (!keyInfo) {
+    recordAutoLoginRuntime(runtime, {
+      lastOutcome: 'no_key',
+      lastCode: 'no_provider_key',
+      lastAttemptAt: nowSeconds(),
+      lastSuppressionWritten: false,
+      keySource: '',
+      keyFingerprintPrefix: '',
+      identifierSource: 'api-key-owner',
+      identifierHashPrefix: '',
+    })
+    ctx.logger?.warn?.(
+      autoLoginLogText({
+        outcome: 'no_key',
+        apiBase: account.apiBaseValue,
+        keyConfigured: false,
+        strategyVersion: AUTO_LOGIN_STRATEGY_VERSION,
+      }),
+    )
+    return {
+      ok: true,
+      data: { ...current, autoLogin: { attempted: false, ok: false, code: 'no_provider_key', retryable: false } },
+    }
+  }
+
+  const fingerprint = await providerKeyFingerprint(keyInfo.key)
+  const keyFingerprintPrefix = fingerprint.slice(0, 8)
+  const storedSuppression = await readAutoLoginSuppression(ctx)
+  const activeSuppression = suppressionApplies(storedSuppression, fingerprint, account.apiBaseValue)
+  if (activeSuppression && !input.retry) {
+    recordAutoLoginRuntime(runtime, {
+      lastOutcome: 'suppressed',
+      lastCode: 'suppressed',
+      lastAttemptAt: nowSeconds(),
+      lastSuppressionWritten: true,
+      keySource: keyInfo.source,
+      keyFingerprintPrefix,
+      identifierSource: 'api-key-owner',
+      identifierHashPrefix: '',
+    })
+    ctx.logger?.info?.(
+      autoLoginLogText({
+        outcome: 'suppressed',
+        code: 'suppressed',
+        reason: storedSuppression.reason,
+        apiBase: account.apiBaseValue,
+        keySource: keyInfo.source,
+        keyFingerprintPrefix,
+        strategyVersion: AUTO_LOGIN_STRATEGY_VERSION,
+        suppressionWritten: true,
+        identifierSource: 'api-key-owner',
+      }),
+    )
     return {
       ok: true,
       data: {
         ...current,
-        autoLogin: { attempted: false, ok: false, code: current.notice?.code || current.phase },
+        autoLogin: {
+          attempted: false,
+          ok: false,
+          code: 'suppressed',
+          reason: storedSuppression.reason,
+          suppressed: true,
+          suppressionWritten: true,
+          retryable: true,
+        },
       },
     }
   }
+  // Explicit user retry clears the suppression (including an old logout
+  // suppression) and attempts key-owner login again.
+  if (activeSuppression && input.retry) await clearAutoLoginSuppression(ctx)
 
-  const key = await resolveProviderAPIKey(ctx)
-  if (!key) {
-    return {
-      ok: true,
-      data: { ...current, autoLogin: { attempted: false, ok: false, code: 'no_provider_key' } },
-    }
-  }
-
-  const fingerprint = await providerKeyFingerprint(key)
-  const suppressed = await readAutoLoginSuppression(ctx)
-  if (suppressed && suppressed.fingerprint === fingerprint && suppressed.apiBase === account.apiBaseValue) {
+  const scope = account.scopes.join(' ')
+  const deviceName = account.deviceName || defaultDeviceName()
+  const requestBody = { api_key: keyInfo.key, device_name: deviceName, scope }
+  const result = await callBackend(account, AUTO_LOGIN_METHOD, { method: 'POST', body: requestBody })
+  if (!result.ok) {
+    const failure = adaptLoginError(result.error)
+    const terminal = AUTO_LOGIN_SUPPRESS_CODES.has(failure.code)
+    const suppressionWritten = terminal
+      ? await writeAutoLoginSuppression(ctx, account, fingerprint, failure.code, 'api-key-owner')
+      : false
+    recordAutoLoginRuntime(runtime, {
+      lastOutcome: 'failed',
+      lastCode: failure.code,
+      lastAttemptAt: nowSeconds(),
+      lastSuppressionWritten: suppressionWritten,
+      keySource: keyInfo.source,
+      keyFingerprintPrefix,
+      identifierSource: 'api-key-owner',
+      identifierHashPrefix: '',
+    })
+    ctx.logger?.warn?.(
+      autoLoginLogText({
+        outcome: 'failed',
+        code: failure.code,
+        apiBase: account.apiBaseValue,
+        keySource: keyInfo.source,
+        keyFingerprintPrefix,
+        strategyVersion: AUTO_LOGIN_STRATEGY_VERSION,
+        suppressionWritten,
+        retry: input.retry,
+      }),
+    )
+    const status = await buildStatus(ctx, account, runtime, { allowRefresh: false })
     return {
       ok: true,
       data: {
-        ...current,
-        autoLogin: { attempted: false, ok: false, code: 'suppressed', reason: suppressed.reason },
+        ...status,
+        autoLogin: {
+          attempted: true,
+          ok: false,
+          code: failure.code,
+          suppressed: terminal,
+          suppressionWritten,
+          retryable: true,
+        },
       },
     }
   }
 
-  const result = await loginWith(ctx, account, runtime, { identifier: input.identifier, apiKey: key })
-  if (result.ok) {
-    return { ok: true, data: { ...result.data, autoLogin: { attempted: true, ok: true } } }
+  const completed = await completeKeySignIn(ctx, account, {
+    data: result.data,
+    apiKey: keyInfo.key,
+    requestedScope: scope,
+    deviceName,
+  })
+  if (!completed.ok) {
+    const code = completed.error?.code || 'login_failed'
+    recordAutoLoginRuntime(runtime, {
+      lastOutcome: 'failed',
+      lastCode: code,
+      lastAttemptAt: nowSeconds(),
+      lastSuppressionWritten: false,
+      keySource: keyInfo.source,
+      keyFingerprintPrefix,
+      identifierSource: 'api-key-owner',
+      identifierHashPrefix: '',
+    })
+    ctx.logger?.warn?.(
+      autoLoginLogText({
+        outcome: 'failed',
+        code,
+        apiBase: account.apiBaseValue,
+        keySource: keyInfo.source,
+        keyFingerprintPrefix,
+        strategyVersion: AUTO_LOGIN_STRATEGY_VERSION,
+        suppressionWritten: false,
+      }),
+    )
+    const status = await buildStatus(ctx, account, runtime, { allowRefresh: false })
+    return {
+      ok: true,
+      data: {
+        ...status,
+        autoLogin: { attempted: true, ok: false, code, suppressed: false, suppressionWritten: false, retryable: true },
+      },
+    }
   }
 
-  const code = asString(result.error?.code) || 'login_failed'
-  const terminal = AUTO_LOGIN_SUPPRESS_CODES.has(code)
-  if (terminal) await writeAutoLoginSuppression(ctx, account, fingerprint, code)
-  const status = await buildStatus(ctx, account, runtime, { allowRefresh: false })
+  const username = asString(asRecord(completed.payload.user).username) || ''
+  const identifierHashPrefix = username ? (await providerKeyFingerprint(username)).slice(0, 8) : ''
+  recordAutoLoginRuntime(runtime, {
+    lastOutcome: 'success',
+    lastCode: 'ok',
+    lastAttemptAt: nowSeconds(),
+    lastSuppressionWritten: false,
+    keySource: keyInfo.source,
+    keyFingerprintPrefix,
+    identifierSource: 'api-key-owner',
+    identifierHashPrefix,
+  })
+  ctx.logger?.info?.(
+    autoLoginLogText({
+      outcome: 'success',
+      apiBase: account.apiBaseValue,
+      keySource: keyInfo.source,
+      keyFingerprintPrefix,
+      strategyVersion: AUTO_LOGIN_STRATEGY_VERSION,
+      suppressionWritten: false,
+      identifierSource: 'api-key-owner',
+      identifierHashPrefix,
+    }),
+  )
+  const status = await buildStatus(ctx, account, runtime, {
+    notice: completed.profileOk
+      ? null
+      : { code: 'profile_unavailable', message: '已登录，但读取用户信息失败' },
+  })
   return {
     ok: true,
-    data: { ...status, autoLogin: { attempted: true, ok: false, code, suppressed: terminal } },
+    data: { ...status, autoLogin: { attempted: true, ok: true, code: 'ok', retryable: false } },
   }
 }
 
@@ -2272,6 +2567,13 @@ async function logoutAccount(ctx, account, runtime) {
     const key = await resolveProviderAPIKey(ctx)
     const fingerprint = await providerKeyFingerprint(key || '')
     await writeAutoLoginSuppression(ctx, account, fingerprint, 'logout')
+    recordAutoLoginRuntime(runtime, {
+      lastOutcome: 'suppressed',
+      lastCode: 'suppressed',
+      lastAttemptAt: nowSeconds(),
+      lastSuppressionWritten: true,
+      keyFingerprintPrefix: fingerprint ? fingerprint.slice(0, 8) : '',
+    })
   } catch {
     // Suppression is best-effort; sign-out still succeeds if storage is unavailable.
   }
@@ -3689,10 +3991,11 @@ function registerAccountCommands(ctx, account, runtime, config) {
     // Console (Phase A 0.7.0 settings; Phase B 0.8.0 data): read/save the
     // secret-free row projection, read-only backend proxies (signed-in only,
     // no video:write required) and the manual catalog sync.
-    [CONSOLE_ACTIONS.settings]: () => ({
-      ok: true,
-      data: consoleSettingsFromConfig(hubConfigOf(ctx, config), runtime, ctx),
-    }),
+    [CONSOLE_ACTIONS.settings]: async () => {
+      const data = consoleSettingsFromConfig(hubConfigOf(ctx, config), runtime, ctx)
+      data.runtime = { ...asRecord(data.runtime), autoLogin: await buildAutoLoginDiagnostics(ctx, account, runtime) }
+      return { ok: true, data }
+    },
     [CONSOLE_ACTIONS.saveSettings]: body => saveConsoleSettings(ctx, config, runtime, body),
     [CONSOLE_ACTIONS.overview]: body => runConsoleOverview(ctx, account, runtime, body),
     [CONSOLE_ACTIONS.usage]: body => runConsoleUsage(ctx, account, runtime, body),
@@ -3771,6 +4074,7 @@ export function apply(ctx, config) {
     lastSyncError: null,
     loginInFlight: null,
     autoLoginInFlight: null,
+    autoLogin: emptyAutoLoginRuntimeState(),
     ...emptyVideoRuntime(catalog),
   }
 
@@ -3781,5 +4085,13 @@ export function apply(ctx, config) {
 
   announceAccountModule(ctx, account)
   registerAccountCommands(ctx, account, runtime, config)
+  if (account.enabled && typeof ctx.on === 'function') {
+    const dispose = ctx.on('credentials/reference-updated', ref => {
+      if (ref === PROVIDER_API_KEY_REF) void handleProviderKeyUpdated(ctx, runtime)
+    })
+    if (typeof dispose === 'function' && typeof ctx.effect === 'function') {
+      ctx.effect(() => dispose, 'cxts-hub: auto-login credential listener')
+    }
+  }
   scheduleCatalog(ctx, catalog, runtime)
 }

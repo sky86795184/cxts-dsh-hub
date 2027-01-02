@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'cxts-hub'
     const PACKAGE_NAME = '@cxts/dsh-hub'
-const PLUGIN_VERSION = '1.1.9'
+const PLUGIN_VERSION = '1.1.10'
 const ENGINES_DSH = '>=0.3.0-rc.2'
 const VERIFIED_DSH = '0.4.0-rc.2'
     // Automatic sign-in is only initiated on the CXTS team portal. The browser
@@ -56,6 +56,7 @@ const VERIFIED_DSH = '0.4.0-rc.2'
     const AUTO_LOGIN_HOST = 'cxts.zdniu.com'
     const PORTAL_IDENTITY_URL = '/admin-api/api/v1/auth/me'
     const AUTO_LOGIN_POLL_MS = 15000
+    const AUTO_LOGIN_RETRY_MAX_MS = 120000
     const HUB_SYMBOL_VIEWBOX = '50 50 600 300'
     const HOST_COMMAND_BASE = './api/cxts-hub/'
     const DEFAULT_CATALOG_URL = 'https://www.cxts.top/api/dsh/catalog'
@@ -117,7 +118,10 @@ const VERIFIED_DSH = '0.4.0-rc.2'
       "noticeProfileUnavailable": "暂时无法读取用户信息。",
       "noticeRefreshFailed": "刷新登录状态失败，请稍后重试。",
       "noticeLogoutWarning": "已退出登录，远端撤销未确认。",
-      "noticeAutoLoginFallback": "自动登录未成功，已切换为手动登录。请检查本机 CXTS_API_KEY 或手动输入账号信息。",
+      "noticeAutoLoginFallback": "自动登录未成功，已切换为手动登录。请检查本机 CXTS_API_KEY 或手动输入账号信息，也可点击“重试自动登录”。",
+      "noticeAutoLoginSuppressed": "未自动登录：自动登录当前已暂停。请手动登录，或点击“重试自动登录”。",
+      "noticeAutoLoginNoKey": "未检测到本机 CXTS_API_KEY，已回退手动登录。可在模型设置保存密钥，或手动输入账号信息。",
+      "retryAutoLogin": "重试自动登录",
       "noticeAccountDisabled": "账号功能已关闭。",
       "noticeCredentialsUnavailable": "本机登录信息不可用。",
       "noticeApiBaseInvalid": "服务地址配置有误。",
@@ -774,6 +778,8 @@ const VERIFIED_DSH = '0.4.0-rc.2'
       "aboutSignedIn": "已登录",
       "aboutSignedOut": "未登录",
       "aboutLastRefresh": "最近刷新",
+      "aboutOpenedAt": "页面打开时间",
+      "aboutDiagAutoLogin": "自动登录诊断",
       "usageModelRequestsSeries": "请求次数",
       "studioImagePromptLabel": "提示词 Prompt",
       "studioVideoPromptLabel": "提示词",
@@ -850,7 +856,10 @@ const VERIFIED_DSH = '0.4.0-rc.2'
       "noticeProfileUnavailable": "User information is unavailable right now.",
       "noticeRefreshFailed": "Could not refresh sign-in status. Try again later.",
       "noticeLogoutWarning": "Signed out; remote revocation is unconfirmed.",
-      "noticeAutoLoginFallback": "Automatic sign-in did not complete; use manual sign-in. Check the local CXTS_API_KEY or enter your account details.",
+      "noticeAutoLoginFallback": "Automatic sign-in did not complete; use manual sign-in. Check the local CXTS_API_KEY or enter your account details, or select Retry auto sign-in.",
+      "noticeAutoLoginSuppressed": "Automatic sign-in is currently paused. Sign in manually or select Retry auto sign-in.",
+      "noticeAutoLoginNoKey": "No local CXTS_API_KEY was found; manual sign-in is active. Save a key in model settings or enter your account details.",
+      "retryAutoLogin": "Retry auto sign-in",
       "noticeAccountDisabled": "Account features are turned off.",
       "noticeCredentialsUnavailable": "Local sign-in data is unavailable.",
       "noticeApiBaseInvalid": "The service address is misconfigured.",
@@ -1507,6 +1516,8 @@ const VERIFIED_DSH = '0.4.0-rc.2'
       "aboutSignedIn": "Signed in",
       "aboutSignedOut": "Not signed in",
       "aboutLastRefresh": "Last refreshed",
+      "aboutOpenedAt": "Page opened",
+      "aboutDiagAutoLogin": "Auto-login diagnostics",
       "usageModelRequestsSeries": "Requests",
       "studioImagePromptLabel": "Prompt",
       "studioVideoPromptLabel": "Prompt",
@@ -3371,13 +3382,29 @@ function studioStatusTone(status) {
       }
     }
 
+    function currentHostname() {
+      try {
+        return asString(win && win.location && win.location.hostname) || ''
+      } catch {
+        return ''
+      }
+    }
+
+    function maskPortalIdentity(username) {
+      const value = asString(username) || ''
+      if (!value) return ''
+      if (value.length <= 4) return '***'
+      return value.slice(0, 2) + '***' + value.slice(-2)
+    }
+
     /**
-     * Read the signed-in portal account name from the same-origin control plane.
-     * Only the username is read; no key, token or cookie is accessed by script.
+     * Read the signed-in portal account name from the same-origin control plane
+     * for diagnostics only. It is never used as the CxTS account identifier and
+     * never sent to the plugin login backend.
      */
-    function readPortalUsername() {
+    function readPortalIdentity() {
       const fetcher = win && typeof win.fetch === 'function' ? win.fetch.bind(win) : undefined
-      if (!fetcher) return Promise.resolve('')
+      if (!fetcher) return Promise.resolve({ available: false, username: '' })
       return fetcher(PORTAL_IDENTITY_URL, {
         method: 'GET',
         headers: { accept: 'application/json' },
@@ -3387,24 +3414,97 @@ function studioStatusTone(status) {
         .then(response => (response && response.ok ? response.json() : null))
         .then(identity => {
           const record = identity && typeof identity === 'object' ? identity : {}
-          return asString(record.username)
+          const username = asString(record.username) || ''
+          return { available: Boolean(username), username }
         })
-        .catch(() => '')
+        .catch(() => ({ available: false, username: '' }))
+    }
+
+    /**
+     * Secret-free automatic-login diagnostics shared by the About tab and the
+     * settings diagnostics copy. Only hostnames, booleans, stable codes, key
+     * fingerprint prefixes and masked portal names appear here.
+     */
+    function autoLoginDiagnosticText(controller, consoleState) {
+      const model = controller && controller.model ? controller.model : {}
+      const portal = asRecord(model.portal)
+      const auto = asRecord(model.autoLogin)
+      const settings = asRecord(consoleState && consoleState.settings)
+      const runtimeAuto = asRecord(asRecord(settings.runtime).autoLogin)
+      const hostname = asString(portal.hostname) || currentHostname() || '—'
+      const eligible = portal.isCxtsPortal === true ? 'yes' : 'no'
+      const identityAvailable = portal.identityAvailable
+      const identityText =
+        identityAvailable === true
+          ? 'resolved(masked=' + (asString(portal.identityMasked) || '—') + ')'
+          : identityAvailable === false
+            ? 'unavailable'
+            : 'not_checked'
+      const attempted = auto.attempted === true ? 'true' : 'false'
+      const ok = auto.ok === true ? 'true' : 'false'
+      const code = asString(auto.code) || '—'
+      const reason = asString(auto.reason) || asString(runtimeAuto.suppressionReason) || '—'
+      const suppressed =
+        auto.code === 'suppressed' || auto.suppressed === true || runtimeAuto.suppressed === true ? 'yes' : 'no'
+      const lastOutcome = asString(runtimeAuto.lastOutcome) || '—'
+      const lastCode = asString(runtimeAuto.lastCode) || '—'
+      const lastAttemptAt = asNumber(runtimeAuto.lastAttemptAt)
+      const lastAttempt = lastAttemptAt !== undefined && lastAttemptAt > 0
+        ? consoleClockTime(new Date(lastAttemptAt * 1000))
+        : '—'
+      const keyConfigured =
+        runtimeAuto.keyConfigured === true ? 'yes' : runtimeAuto.keyConfigured === false ? 'no' : 'unknown'
+      const keySource = asString(runtimeAuto.keySource) || '—'
+      const keyFingerprintPrefix = asString(runtimeAuto.keyFingerprintPrefix) || '—'
+      const strategyVersion = asNumber(runtimeAuto.strategyVersion)
+      const autoLoginStrategyVersion = asNumber(runtimeAuto.autoLoginStrategyVersion) ?? strategyVersion
+      return (
+        `host=${hostname} eligible=${eligible} portal=${identityText} ` +
+        `attempted=${attempted} ok=${ok} code=${code} suppressed=${suppressed} reason=${reason} ` +
+        `lastOutcome=${lastOutcome} lastCode=${lastCode} lastAttempt=${lastAttempt} ` +
+        `keyConfigured=${keyConfigured} keySource=${keySource} keyFingerprintPrefix=${keyFingerprintPrefix} ` +
+        `strategyVersion=${strategyVersion === undefined ? '—' : strategyVersion} ` +
+        `autoLoginStrategyVersion=${autoLoginStrategyVersion === undefined ? '—' : autoLoginStrategyVersion}`
+      )
     }
 
     function useAccountController() {
-      const [model, setModel] = useState({ status: null, loading: true, busy: null, error: null, warning: null, autoLogin: null })
+      const [model, setModel] = useState({
+        status: null,
+        loading: true,
+        busy: null,
+        error: null,
+        warning: null,
+        autoLogin: null,
+        portal: {
+          hostname: currentHostname(),
+          isCxtsPortal: isCxtsPortalHost(),
+          identityAvailable: null,
+          identityMasked: '',
+        },
+        lastRefreshAt: null,
+        openedAt: consoleClockTime(),
+      })
       const aliveRef = useRef(true)
       const modelRef = useRef(model)
       const autoLoginInFlightRef = useRef(false)
       modelRef.current = model
 
       function applyStatus(status, extras) {
-        setModel(current => ({ ...current, status, loading: false, busy: null, error: null, autoLogin: null, ...(extras || {}) }))
+        setModel(current => ({
+          ...current,
+          status,
+          loading: false,
+          busy: null,
+          error: null,
+          autoLogin: null,
+          lastRefreshAt: consoleClockTime(),
+          ...(extras || {}),
+        }))
       }
 
       function applyFailure(failure) {
-        setModel(current => ({ ...current, loading: false, busy: null, error: failure }))
+        setModel(current => ({ ...current, loading: false, busy: null, error: failure, lastRefreshAt: consoleClockTime() }))
       }
 
       async function runStatus() {
@@ -3414,15 +3514,24 @@ function studioStatusTone(status) {
         else applyFailure(result)
       }
 
-      async function runAutoLogin() {
+      async function attemptAutoLogin(payload) {
         if (!isCxtsPortalHost() || autoLoginInFlightRef.current) return null
         const snapshot = modelRef.current
-        if (snapshot.busy === 'login' || snapshot.busy === 'logout' || snapshot.error) return null
+        if (snapshot.busy === 'login' || snapshot.busy === 'logout') return null
         autoLoginInFlightRef.current = true
         try {
-          const username = await readPortalUsername()
-          if (!aliveRef.current || !username) return null
-          const result = await hostCommand('auto-login', { identifier: username })
+          const identity = await readPortalIdentity()
+          if (!aliveRef.current) return null
+          setModel(current => ({
+            ...current,
+            portal: {
+              hostname: currentHostname(),
+              isCxtsPortal: true,
+              identityAvailable: identity.available,
+              identityMasked: maskPortalIdentity(identity.username),
+            },
+          }))
+          const result = await hostCommand('auto-login', payload || {})
           if (!aliveRef.current) return null
           if (result.ok) {
             const autoLogin =
@@ -3446,16 +3555,26 @@ function studioStatusTone(status) {
               busy: null,
               error: null,
               autoLogin: keepFailureNotice ? previousFailure : autoLogin,
+              lastRefreshAt: consoleClockTime(),
             }))
             if (result.data && result.data.phase === 'signedIn') announceAccountChanged()
             return autoLogin
           }
-          const autoLogin = { attempted: true, ok: false, code: result.code || 'auto_login_failed' }
-          setModel(current => ({ ...current, autoLogin }))
+          const autoLogin = { attempted: true, ok: false, code: result.code || 'auto_login_failed', retryable: true }
+          setModel(current => ({ ...current, autoLogin, lastRefreshAt: consoleClockTime() }))
           return autoLogin
         } finally {
           autoLoginInFlightRef.current = false
         }
+      }
+
+      async function runAutoLogin() {
+        if (modelRef.current.error) return null
+        return attemptAutoLogin({})
+      }
+
+      async function retryAutoLogin() {
+        return attemptAutoLogin({ retry: true })
       }
 
       async function runLogin(action, payload) {
@@ -3497,8 +3616,7 @@ function studioStatusTone(status) {
         if (result.ok) {
           applyStatus(result.data)
           announceAccountChanged()
-        }
-        else applyFailure(result)
+        } else applyFailure(result)
       }
 
       async function retryRefresh() {
@@ -3508,8 +3626,7 @@ function studioStatusTone(status) {
         if (result.ok) {
           applyStatus(result.data)
           announceAccountChanged()
-        }
-        else applyFailure(result)
+        } else applyFailure(result)
       }
 
       useEffect(() => {
@@ -3526,19 +3643,33 @@ function studioStatusTone(status) {
         if (!model.status || model.loading || (phase !== 'signedOut' && phase !== 'expired')) return undefined
         let cancelled = false
         let timer
-        const schedule = () => {
+        let delay = AUTO_LOGIN_POLL_MS
+        const schedule = ms => {
           if (cancelled || !win || typeof win.setTimeout !== 'function') return
           timer = win.setTimeout(() => {
             if (cancelled) return
-            void runAutoLogin().finally(schedule)
-          }, AUTO_LOGIN_POLL_MS)
+            void tick()
+          }, ms)
         }
-        void runAutoLogin().finally(schedule)
+        const tick = async () => {
+          const auto = await runAutoLogin()
+          if (cancelled) return
+          if (auto && auto.ok === true) return
+          // Transient failures, no-key and suppressed states all back off up to
+          // a hard ceiling; focus/visibility still trigger an immediate retry.
+          delay = Math.min(AUTO_LOGIN_RETRY_MAX_MS, Math.max(AUTO_LOGIN_POLL_MS, delay * 2))
+          schedule(delay)
+        }
+        void tick()
         const onFocus = () => {
-          if (!cancelled) void runAutoLogin()
+          if (cancelled) return
+          delay = AUTO_LOGIN_POLL_MS
+          void runAutoLogin()
         }
         const onVisibility = () => {
-          if (!cancelled && typeof document !== 'undefined' && document.visibilityState === 'visible') void runAutoLogin()
+          if (cancelled || typeof document === 'undefined' || document.visibilityState !== 'visible') return
+          delay = AUTO_LOGIN_POLL_MS
+          void runAutoLogin()
         }
         if (win && typeof win.addEventListener === 'function') win.addEventListener('focus', onFocus)
         if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
@@ -3562,6 +3693,7 @@ function studioStatusTone(status) {
         refreshProfile,
         retryRefresh,
         runAutoLogin,
+        retryAutoLogin,
       }
     }
 
@@ -6893,7 +7025,26 @@ function Badge(props) {
           notices.push(h('p', { className: 'cxts-hub-notice cxts-hub-notice--error', role: 'alert' }, describeFailure(t, formError)))
         }
         if (model.autoLogin && model.autoLogin.attempted === true && model.autoLogin.ok === false) {
-          notices.push(h('p', { className: 'cxts-hub-notice cxts-hub-notice--error', role: 'status' }, t('noticeAutoLoginFallback')))
+          const detail = describeFailure(t, { code: model.autoLogin.code })
+          notices.push(
+            h(
+              'p',
+              { className: 'cxts-hub-notice cxts-hub-notice--error', role: 'status' },
+              t('noticeAutoLoginFallback') + (detail && detail !== t('errorGeneric') ? ' ' + detail : ''),
+            ),
+          )
+        } else if (model.autoLogin && model.autoLogin.code === 'suppressed') {
+          const reason = asString(model.autoLogin.reason)
+          const detail = reason && reason !== 'logout' ? describeFailure(t, { code: reason }) : ''
+          notices.push(
+            h(
+              'p',
+              { className: 'cxts-hub-notice cxts-hub-notice--error', role: 'status' },
+              t('noticeAutoLoginSuppressed') + (detail && detail !== t('errorGeneric') ? ' ' + detail : ''),
+            ),
+          )
+        } else if (model.autoLogin && model.autoLogin.code === 'no_provider_key') {
+          notices.push(h('p', { className: 'cxts-hub-notice', role: 'status' }, t('noticeAutoLoginNoKey')))
         }
 
         const loginDisabled = busy === 'login' || (status && status.accountEnabled === false)
@@ -6946,6 +7097,19 @@ function Badge(props) {
         if (expired) {
           actions.push(
             h(ActionButton, { variant: 'danger', disabled: busy === 'logout', onClick: controller.logout }, t('logout')),
+          )
+        }
+        if (model.autoLogin && (model.autoLogin.attempted === true || model.autoLogin.code === 'suppressed')) {
+          actions.push(
+            h(
+              ActionButton,
+              {
+                name: 'autoLoginRetry',
+                disabled: busy === 'login' || busy === 'logout',
+                onClick: controller.retryAutoLogin,
+              },
+              t('retryAutoLogin'),
+            ),
           )
         }
 
@@ -7313,6 +7477,28 @@ function Badge(props) {
       return order
     }
 
+    /** Narrow, secret-free auto-login diagnostics projection (console-settings). */
+    function normalizeAutoLoginRuntime(raw) {
+      const source = asRecord(raw)
+      const boolOrUndefined = value => (value === true ? true : value === false ? false : undefined)
+      return {
+        strategyVersion: asNumber(source.strategyVersion),
+        autoLoginStrategyVersion: asNumber(source.autoLoginStrategyVersion),
+        identifierSource: asString(source.identifierSource) || '',
+        keyConfigured: boolOrUndefined(source.keyConfigured),
+        keySource: asString(source.keySource) || '',
+        keyFingerprintPrefix: asString(source.keyFingerprintPrefix) || '',
+        suppressed: boolOrUndefined(source.suppressed),
+        suppressionReason: asString(source.suppressionReason) || '',
+        suppressionIgnored: boolOrUndefined(source.suppressionIgnored),
+        lastOutcome: asString(source.lastOutcome) || '',
+        lastCode: asString(source.lastCode) || '',
+        lastAttemptAt: asNumber(source.lastAttemptAt),
+        lastSuppressionWritten: boolOrUndefined(source.lastSuppressionWritten),
+        identifierHashPrefix: asString(source.identifierHashPrefix) || '',
+      }
+    }
+
     /** Narrow projection of the read-only console-settings command (no credentials). */
     function normalizeConsoleSettings(raw) {
       const source = asRecord(raw)
@@ -7344,6 +7530,7 @@ function Badge(props) {
           enginesDsh: asString(runtime.enginesDsh) || '',
           configEditorAvailable: boolOrUndefined(runtime.configEditorAvailable),
           lastSyncError: asString(runtime.lastSyncError) || null,
+          autoLogin: normalizeAutoLoginRuntime(runtime.autoLogin),
         },
       }
     }
@@ -7482,6 +7669,9 @@ function Badge(props) {
         t('aboutAccountRole') + ': ' + role,
         t('aboutAccountScopes') + ': ' + scopeText,
         t('aboutModels') + ': ' + modelsText,
+        t('aboutOpenedAt') + ': ' + (asString(model.openedAt) || '—'),
+        t('aboutLastRefresh') + ': ' + (asString(model.lastRefreshAt) || '—'),
+        t('aboutDiagAutoLogin') + ': ' + autoLoginDiagnosticText(controller, consoleState),
       ].join('\n')
     }
 
@@ -12401,7 +12591,10 @@ function Badge(props) {
       const discountEnabled = settings.showModelDiscount !== false
       const composerAccountEnabled = settings.showComposerAccount !== false
       const apiBase = consoleApiBase(consoleState)
-      const [refreshedAt] = useState(() => consoleClockTime())
+      const controllerModel = controller && controller.model ? controller.model : {}
+      const openedAt = asString(controllerModel.openedAt) || '—'
+      const lastRefreshAt = asString(controllerModel.lastRefreshAt) || '—'
+      const autoLoginText = autoLoginDiagnosticText(controller, consoleState)
       const [copyState, setCopyState] = useState('')
 
       const diagnosticsText = [
@@ -12414,7 +12607,9 @@ function Badge(props) {
         t('aboutDiagDiscount') + ': ' + (discountEnabled ? t('appearanceOn') : t('appearanceOff')),
         t('aboutDiagComposer') + ': ' + (composerAccountEnabled ? t('appearanceOn') : t('appearanceOff')),
         t('accountSection') + ': ' + (signedIn ? t('aboutSignedIn') : t('aboutSignedOut')),
-        t('aboutLastRefresh') + ': ' + refreshedAt,
+        t('aboutOpenedAt') + ': ' + openedAt,
+        t('aboutLastRefresh') + ': ' + lastRefreshAt,
+        t('aboutDiagAutoLogin') + ': ' + autoLoginText,
       ].join('\n')
 
       async function copyDiagnostics() {
@@ -12496,7 +12691,9 @@ function Badge(props) {
           Row({ label: t('aboutDiagDiscount'), children: switchBadge(discountEnabled) }),
           Row({ label: t('aboutDiagComposer'), children: switchBadge(composerAccountEnabled) }),
           Row({ label: t('accountSection'), children: accountBadgeNode }),
-          Row({ label: t('aboutLastRefresh'), value: refreshedAt, mono: true }),
+          Row({ label: t('aboutOpenedAt'), value: openedAt, mono: true }),
+          Row({ label: t('aboutLastRefresh'), value: lastRefreshAt, mono: true }),
+          Row({ label: t('aboutDiagAutoLogin'), value: autoLoginText, mono: true }),
         ),
         h('div', { className: 'cxts-hub-about-divider' }),
         h(

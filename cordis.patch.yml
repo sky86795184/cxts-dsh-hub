@@ -24,12 +24,16 @@
 # still work and writes/sync report config_editor_unavailable.
 #
 # apiBase points at the CxTS plugin API used by the Account module:
-# `POST /api/plugin/login/key` (sole sign-in method: account name + API key),
+# `POST /api/plugin/login/key` (manual sign-in: account name + API key),
+# `POST /api/plugin/login/auto` (1.1.10 key-owner automatic sign-in),
 # `/api/plugin/token/refresh`, `/api/plugin/token/revoke`, `/api/plugin/me`.
-# On cxts.zdniu.com the Client may call `auto-login` with only the portal
-# account name; the Host reads CXTS_API_KEY from the DSH credential store and
-# calls `login/key` itself. An explicit logout or terminal key error suppresses
-# retries until the key/apiBase changes or a manual sign-in succeeds.
+# On cxts.zdniu.com the Client calls `auto-login` with only `{}` (or
+# `{retry:true}` from the explicit retry action); the Host reads CXTS_API_KEY
+# from the DSH credential store and calls the key-owner endpoint itself. The
+# portal username is read for masked diagnostics only and is never sent as the
+# CxTS identifier. Failure suppression is strategy-versioned (old 1.1.9
+# invalid_credentials marks are ignored); explicit logout still suppresses
+# until a key/apiBase change, manual sign-in or explicit retry.
 # The backend still exposes older sign-in endpoints, but this bundle does not
 # use them and the settings page renders no such UI.
 #
